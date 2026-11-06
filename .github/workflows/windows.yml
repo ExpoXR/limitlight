@@ -2,7 +2,7 @@ name: Windows
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     paths: ['windows/**', 'fixtures/**', '.github/workflows/windows.yml']
     tags: ['windows-v*']
   pull_request:
@@ -14,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      HAS_SIGNING: ${{ secrets.WINDOWS_CSC_LINK != '' }}
     defaults:
       run:
         working-directory: windows
@@ -28,17 +30,57 @@ jobs:
       - run: npm run check
       # Real app start with mock data; fails unless the built-in debug screenshot appears.
       - run: npm run smoke
+      # Every Settings tab, every setup step and a 12-entry pill, for review.
+      - run: npm run shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: smoke-screenshot
-          path: windows/dist/smoke.png
+          name: screenshots
+          path: |
+            windows/dist/smoke.png
+            windows/dist/shots/**
           if-no-files-found: ignore
+      # A release tag sets the version: windows-v2.0.0 -> 2.0.0
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/windows-v')
+        shell: bash
+        run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#windows-v}"
+      # Signed only when the certificate secrets exist (docs/signing.md); otherwise unsigned.
       - run: npm run dist
         env:
-          # Unsigned until a certificate exists (docs/signing.md); stop electron-builder looking for one.
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+      - name: Verify signature (when signing is configured)
+        if: env.HAS_SIGNING == 'true'
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem dist/LimitLight-Setup-*.exe | Select-Object -First 1
+          $s = Get-AuthenticodeSignature $f.FullName
+          if ($s.Status -ne 'Valid') { throw "Installer signature is $($s.Status)" }
+          "Signed by $($s.SignerCertificate.Subject)"
       - uses: actions/upload-artifact@v4
         with:
           name: LimitLight-Setup
-          path: windows/dist/LimitLight-Setup.exe
+          path: windows/dist/LimitLight-Setup-*.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/windows-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LimitLight-Setup
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A release created by hand on github.com for this tag only gets the installer (re)attached.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" LimitLight-Setup-*.exe --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
+            gh release create "$GITHUB_REF_NAME" LimitLight-Setup-*.exe --repo "$GITHUB_REPOSITORY" --title "LimitLight for Windows ${GITHUB_REF_NAME#windows-v}" --generate-notes $pre
+          fi

@@ -101,6 +101,18 @@
           <div class="ctl"><input class="ex-field num" type="number" id="crit" min="2" max="100" aria-describedby="thr-e" /> %</div>
         </div>
         <p class="ex-error indent" id="thr-e" aria-live="polite"></p>
+        <fieldset class="glowack">
+          <legend class="ex-label">Stop the warning glow</legend>
+          <label class="check"><input type="checkbox" id="ackhover" /> when I point at the pill</label>
+          <label class="check"><input type="checkbox" id="ackopen" /> when I open the pill (click or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd>)</label>
+          <div class="check">
+            <input type="checkbox" id="acktimer" aria-label="after a time" />
+            <label for="acktimer">after</label>
+            <input class="ex-field num" type="number" id="ackval" min="1" max="1440" aria-label="Amount" />
+            <select class="ex-field unit" id="ackunit" aria-label="Unit"><option value="1">seconds</option><option value="60">minutes</option></select>
+          </div>
+          <p class="ex-helper">The "Nearing limit" / "Critical" text stays. The glow comes back when usage rises to the next level or another AI gets there, and after the limit resets.</p>
+        </fieldset>
 
         <h2>Activity</h2>
         <label class="check"><input type="checkbox" id="orbit" /> Show a light running round the pill while an AI is working</label>

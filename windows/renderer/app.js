@@ -12,6 +12,10 @@ let leaveTimer = null;
 let warnPct = 80;
 let critPct = 95;
 let maxVisible = 6;
+let glowAck = { hover: true, open: true, afterSec: 0 };
+let acked = new Set(); // warning keys the user has seen (renderer/glow.js)
+let activeKeys = new Map();
+let ackTimer = null;
 
 // ---------- appearance ----------
 function applyAppearance(a) {
@@ -28,6 +32,7 @@ function applyAppearance(a) {
   orbitOn = a.orbit !== false;
   if (Number.isFinite(a.warnPct)) warnPct = a.warnPct;
   if (Number.isFinite(a.critPct)) critPct = a.critPct;
+  if (a.glowAck) glowAck = a.glowAck;
   if (Number.isFinite(a.maxVisible) && a.maxVisible !== maxVisible) {
     maxVisible = a.maxVisible;
     builtKey = ''; // collapsed layout depends on it
@@ -239,13 +244,30 @@ function render() {
   emptyBox.hidden = list.length > 0;
   list.forEach(updateProvider);
 
-  // worst percentage across all shown windows drives the warn glow
-  const worst = Math.max(0, ...list.filter(hasData).flatMap((p) => (p.windows || []).map((w) => (typeof w.pct === 'number' ? w.pct : 0))));
-  pill.classList.toggle('glow-warn', worst >= warnPct && worst < critPct);
-  pill.classList.toggle('glow-crit', worst >= critPct);
+  applyGlow(list);
   for (const id of Object.keys(summaries)) if (!list.some((p) => p.id === id)) delete summaries[id];
   applyOrbit();
   fit();
+}
+
+// ---------- warning glow (acknowledged by hover / opening / timer, Settings > Appearance) ----------
+function applyGlow(list) {
+  activeKeys = window.LimitGlow.keys(list, warnPct, critPct);
+  acked = window.LimitGlow.prune(acked, activeKeys);
+  const lvl = window.LimitGlow.level(activeKeys, acked);
+  pill.classList.toggle('glow-warn', lvl === 'warn');
+  pill.classList.toggle('glow-crit', lvl === 'crit');
+  if (lvl && glowAck.afterSec > 0 && !ackTimer) ackTimer = setTimeout(acknowledge, glowAck.afterSec * 1000);
+  if (!lvl && ackTimer) {
+    clearTimeout(ackTimer);
+    ackTimer = null;
+  }
+}
+function acknowledge() {
+  clearTimeout(ackTimer);
+  ackTimer = null;
+  acked = new Set(activeKeys.keys());
+  if (state) applyGlow(state.providers || []);
 }
 
 // ---------- size (W8) ----------
@@ -319,6 +341,7 @@ function applyOrbit() {
 function applyExpanded() {
   pill.classList.toggle('expanded', hover || pinned);
   pill.classList.toggle('collapsed', !(hover || pinned));
+  if (pinned && glowAck.open) acknowledge();
 }
 
 pill.addEventListener('mouseenter', () => {
@@ -326,6 +349,7 @@ pill.addEventListener('mouseenter', () => {
   hover = true;
   window.island.setInteractive(true);
   applyExpanded();
+  if (glowAck.hover) acknowledge();
 });
 pill.addEventListener('mouseleave', () => {
   hover = false;

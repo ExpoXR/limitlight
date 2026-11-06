@@ -15,6 +15,7 @@ const defaults = {
   theme: 'dark', // Settings window: 'dark' | 'light' (never follows the OS, Design-full.md §3)
   warnPct: 80, // pill: amber from here
   critPct: 95, // pill: red from here
+  glowAck: { hover: true, open: true, afterSec: 0 }, // when a warning glow stops: on hover, on opening, after N s (0 = never)
   order: [], // pill order: provider / LLM ids; unlisted ones follow in default order
   maxVisible: 6, // collapsed pill shows at most this many, then "+N"
   onboarding: { step: 0, dismissedAt: null }, // first-run setup progress until firstRunDone
@@ -66,6 +67,11 @@ function sanitize(s) {
     llmIdleSec: Math.round(clamp(Number(s.llmIdleSec), 30, 3600, defaults.llmIdleSec)),
     theme: s.theme === 'light' ? 'light' : 'dark',
     ...thresholds(s),
+    glowAck: {
+      hover: !s.glowAck || s.glowAck.hover !== false,
+      open: !s.glowAck || s.glowAck.open !== false,
+      afterSec: Math.round(clamp(Number(s.glowAck && s.glowAck.afterSec), 0, 86400, 0)),
+    },
     order: Array.isArray(s.order) ? [...new Set(s.order.filter((x) => typeof x === 'string'))].slice(0, 100) : [],
     maxVisible: Math.round(clamp(Number(s.maxVisible), 1, 12, defaults.maxVisible)),
     onboarding: {

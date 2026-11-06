@@ -7,6 +7,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
+Nothing yet.
+
+## Windows 2.0.0 - 2026-11-06
+
+The first release from this monorepo: a reliability, security and design release over 1.4.0.
+Test builds before it were `1.5.0-beta.1/2` and `2.0.0-beta.1/2/3`. Upgrading from 1.4.0 keeps
+settings, colours, the chosen screen, pasted keys and LLM counters (`llm-usage.json` is converted;
+the old file stays as `llm-usage.v1.json`).
+
 - Monorepo created for the Windows app (`windows/`), the Android phone app (`android/`) and the
   Wear OS companion (`wearos/`). See `PLAN.md` for the roadmap.
 - LimitLight is registered in the ExpoXR design system as product `limitlight` (signature amber
@@ -14,7 +23,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   `website/`'s `npm run design:sync`: `windows/renderer/expoxr-system.css` (with fonts in
   `windows/renderer/fonts/`) and `android/core/.../design/ExpoTokens.kt`.
 
-### Windows
+### Changes since 1.4.0
 
 - Electron 33 → 45.2.3, electron-builder 25 → 26.18.0. The deprecated positional `console-message`
   arguments were replaced with the event object.
@@ -147,6 +156,25 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   - Both windows are sandboxed; navigation, new windows and webviews are blocked. Content Security
     Policy: `script-src 'self'`, `connect-src 'none'`. External links use an exact allowlist.
 - Mock: `LIMITLIGHT_MOCK_N` above 6 adds fake local LLMs for layout tests.
+- Warning glow acknowledgement (`renderer/glow.js`): a limit warning stops glowing once seen (when
+  you point at the pill, open it, or after a set time), configurable in Settings > Appearance > "Stop
+  the warning glow". Defaults: on hover and on opening, no timer. The "Nearing limit" / "Critical"
+  text stays. The glow returns when usage rises to the next level, when another AI gets there, or
+  after the limit resets.
+- A provider logged out between runs drops its saved numbers at startup, instead of after its first
+  poll.
+- Release (W10):
+  - `windows-v*` tags set the version, build, sign when `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD`
+    exist (with an Authenticode check), and publish the installer as a GitHub release. Tags with a
+    hyphen become pre-releases.
+  - Every CI run uploads screenshots (`npm run shots`: all Settings tabs, all setup steps, a 12-entry
+    pill).
+- Installer named `LimitLight-Setup-<version>.exe`; package version `2.0.0-beta.3`. Only the sql.js
+  build Cursor uses is bundled (app.asar 31 MB to 1.1 MB, installer 132 MB to 122 MB).
+- Docs: `windows/docs/packaging-checklist.md` (install, upgrade, migration, non-admin, uninstall,
+  autostart, single instance, special paths), `windows/docs/signing.md` (secrets, cloud/HSM
+  certificates, rotation), and `windows/docs/privacy.md` (files read, endpoints, storage, proxy,
+  diagnostics, removal, provider compatibility table).
 
 ## Windows 1.4.0
 

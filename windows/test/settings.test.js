@@ -44,3 +44,19 @@ test('provider colours must be #rrggbb; enabled defaults true', () => {
   assert.deepEqual(s.providers.claude, { color: '#ABCDEF', enabled: false });
   assert.deepEqual(s.providers.codex, { color: undefined, enabled: true });
 });
+
+test('island corner radius: default 20, whole px, clamped to 0-24', () => {
+  assert.equal(sanitize({ ...defaults }).radius, 20);
+  assert.equal(sanitize({ ...defaults, radius: 3.6 }).radius, 4);
+  assert.equal(sanitize({ ...defaults, radius: -5 }).radius, 0);
+  assert.equal(sanitize({ ...defaults, radius: 99 }).radius, 24);
+  assert.equal(sanitize({ ...defaults, radius: 'round' }).radius, 20);
+});
+
+test('glass: border/reflection colour defaults to white; opacity never below the 20% floor (E-003)', () => {
+  assert.equal(sanitize({ ...defaults }).glass.rim, '#ffffff');
+  assert.equal(sanitize({ ...defaults, glass: { rim: '#F6A800' } }).glass.rim, '#F6A800');
+  assert.equal(sanitize({ ...defaults, glass: { rim: 'gold' } }).glass.rim, '#ffffff');
+  assert.equal(sanitize({ ...defaults, glass: { alpha: 0 } }).glass.alpha, 0.2);
+  assert.equal(sanitize({ ...defaults, glass: { alpha: 0.6 } }).glass.alpha, 0.6);
+});

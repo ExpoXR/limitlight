@@ -34,6 +34,119 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   accounts show "temporarily unavailable" with the retry time and data age.
 - "Re-check status" no longer throws away the last good numbers; a new or removed key does.
 - `LIMITLIGHT_MOCK_STATES=1` adds stale, error and loading providers to the mock (used by smoke).
+- Polling coordinator (`src/poller.js`): one controller per provider with at most one request in
+  flight. Clicks during a refresh collapse into a single follow-up. The next poll is scheduled after
+  the current one finishes (no `setInterval`), with ±10% jitter, at exactly the end of a rate-limit
+  backoff, and re-planned at once when the refresh interval changes. A superseded request is
+  aborted, and its result is dropped.
+- A new or removed key aborts that provider's request in flight before re-checking. Quitting
+  aborts all requests. After the PC wakes from sleep, every provider refreshes exactly once.
+- The tray shows "Refreshing..." while a refresh runs, and its tooltip shows the last update time.
+  Settings disables "Re-check status" while it runs.
+- Codex re-reads a rollout file only when its size or mtime changed, so 1-second polling no longer
+  reads 512 KB tails every second.
+- Token accounting from event timestamps (`src/tokens.js`). Codex cumulative totals become
+  per-event deltas: a session crossing midnight splits correctly, and a falling total counts as a
+  reset. Files are indexed incrementally: append-only reads, rebuild on truncation or replacement,
+  deleted files forgotten, entries older than 8 days pruned. Claude messages repeated across files
+  (for example after resuming a session) count once. "Today" restarts at local midnight without a
+  restart, and the rolling 7 days are DST-safe.
+- The pill shows "Today X processed · Y new" for Claude and Codex. Processed includes prompt-cache
+  reads; new matches the previous number. Hovering shows the rolling 7-day totals.
+- LLM counters keep exact and estimated tokens apart (`llm-usage.json` schema v2, pure migration).
+  The old file is kept as `llm-usage.v1.json`, and `~` now marks only the periods that contain
+  estimates.
+- Codex usage now comes from the cloud first (`chatgpt.com/backend-api/wham/usage`, read-only with
+  the Codex CLI login), so Codex running on a server or another PC moves the bars. Local logs remain
+  the fallback when there is no ChatGPT login, or when the cloud is unreachable but this PC's logs are
+  fresh. Codex now refreshes at most every 60 s.
+- When several AIs are in use at once, the orbiting light's trail carries every active AI's colour
+  in pill order (first AI right behind the light). The trail grows with the count, and the pill's
+  accessible name lists the AIs in use.
+- Adaptive rate-limit backoff. After a 429 recovers, the provider keeps at least twice the wait that
+  worked for 30 minutes, and a new 429 in that time escalates instead of starting over. The 1.4.0 log
+  showed Claude's usage endpoint answering every other 60 s poll with 429.
+- Crash-safe storage (`src/storage.js`): settings, saved keys and LLM counters are written to a temp
+  file, flushed, and renamed into place, keeping the previous version as `.bak`. A damaged or missing
+  file is restored from the backup, and Settings > Display shows a notice when that happens. Settings
+  now carry `schemaVersion: 1`.
+- A saved key that can no longer be decrypted asks you to paste it again instead of showing "Not linked".
+- LLM ids use `crypto.randomUUID()`.
+- Log (`src/log.js`): levels; rotation to `limitlight.1.log`–`.3.log` at 512 KB each (the old `.old`
+  file is removed); redaction of bearer tokens, keys (`sk-…`, `gh?_…`), JWTs, cookies and the home
+  folder before writing. The per-refresh "push" line is debug-only in installed builds
+  (`LIMITLIGHT_DEBUG=1` turns it back on).
+- Settings > About: **Open log folder** and **Copy diagnostics** (versions, screens, provider status
+  codes, data age and proxy status; no keys, prompts, paths or host names).
+- Settings > Appearance: island **corner radius** slider (0–24 px, default 20, live preview; the open
+  panel uses 1.5×), included in "Reset look to default".
+- Settings > About: **Clear log** (asks first; empties the log and removes its rotated copies).
+- LLM proxy hardening (`src/llm.js`):
+  - Addresses are validated: `http`/`https` only, no credentials or `?`/`#`, no loop back into a
+    LimitLight port. Non-local servers get a warning.
+  - Requests from web pages are refused unless the LLM has an optional access token. The token is
+    stored encrypted and is never forwarded.
+  - Hop-by-hop headers are stripped both ways and `host` is rewritten. Redirects pass through, and
+    WebSocket upgrades get 501.
+  - Limits: connect timeout, a configurable silence timeout (504), a 32 MB body limit (413), 16
+    concurrent requests per LLM and 64 in total (503 with `Retry-After`), and header/body timeouts
+    against slow clients, now actually enforced because Node checks them only every 30 s by default.
+  - 503 during shutdown. Streaming uses `pipeline` with backpressure.
+  - Estimates use about 4 characters per token of streamed text instead of 1 token per chunk.
+- Settings > LLMs: listening badge, last success, active requests, last problem, **Test connection**
+  (model list only), **Copy address**, access-token switch with copy, inline address validation,
+  confirmation before reset or remove, and **Undo** for 10 s after removing.
+- Settings redesigned on the ExpoXR design system (`data-expo-product="limitlight"`, workspace
+  profile, derived `expoxr-system.css` with bundled Manrope and JetBrains Mono, no literal colours):
+  - Dark/Light theme setting, applied before paint by `renderer/theme.js` and never taken from the OS.
+  - Resizable window; ARIA tabs with arrow keys; focus rings; live regions; `<dialog>` confirmations
+    (Escape cancels the dialog, not the window).
+  - "Saved" toasts, inline validation, buttons disabled while busy.
+  - Account badges with the last success time, and token breakdown for Claude and Codex.
+  - Refresh tab with each provider's effective interval and next update, plus **Refresh now**.
+  - The quick-pick buttons no longer affect the LLM preset buttons (1.4.0 bug).
+- First-run setup (welcome, screen, accounts, look, finish). Only **Finish** completes it. Closing the
+  window continues later from the tray's **Continue setup...** instead of popping up at every start.
+  Upgraded users never see it.
+- Appearance: warning levels (default 80/95), pill order, and the number of collapsed items before
+  "+N". The pill uses all three.
+- App and tray icon recoloured to the LimitLight palette (amber pill, ink and indigo lights).
+- `design:check` now requires the Settings DOM contract and bans literal colours and 0.7/0.72rem font
+  sizes in `windows/renderer/settings.css`.
+- `LIMITLIGHT_DEBUG_SETTINGS_SHOT=<folder>` screenshots every Settings tab, or every setup step on a
+  fresh profile. Settings console warnings and errors are logged.
+- Provider response fixtures for Copilot, Cursor, Gemini, OpenRouter and Codex cloud moved to the
+  shared `fixtures/` for the planned Android tests.
+- Claude rate limits:
+  - The usage endpoint is now asked at most every 3 minutes, and backoff goes up to 10 minutes. The
+    endpoint is reported to stay limited even at 5 minutes.
+  - The last good data and the backoff state survive a restart (`provider-cache.json`, crash-safe).
+    A restart shows the saved numbers ("Saved from last run") at once and waits out the interval
+    instead of firing a request that gets a 429.
+- Appearance: **Border color** for the pill's edge and top reflection (previously always white). The
+  glass now has a 20% minimum opacity so numbers stay readable (E-003); "Transparency" is renamed
+  "Opacity".
+- Pill layout:
+  - The window is sized to the measured content, up to three columns, and stays inside the chosen
+    screen's work area (below a top or side taskbar). The open panel scrolls when the screen is too
+    small. Checked with 12 entries on 1366×768 and on a 420 px-high screen.
+  - Long names, notes and reset texts end in "…" instead of wrapping. The status line sits under the
+    name.
+  - Limit levels show as icon plus words ("▲ Nearing limit", "■ Critical"), and a critical value in
+    the collapsed pill gets "!".
+  - Reduced motion turns the pulse and the moving light into static rings. High contrast adds a solid
+    outline.
+  - `Ctrl+Alt+I` pins the pill with keyboard focus and an accessible summary of every provider. `Esc`
+    or the shortcut again closes it.
+- IPC isolation:
+  - Separate preloads: the pill (`preload-island.js`) gets only usage events and its own window
+    controls. Settings (`preload-settings.js`, `window.limitlight`) gets the rest.
+  - Every handler refuses calls from the other window or a sub-frame, and payloads are shape-checked
+    (`src/ipc.js`: unknown keys refused, numbers bounded, strings capped, ids checked against the
+    providers and LLMs).
+  - Both windows are sandboxed; navigation, new windows and webviews are blocked. Content Security
+    Policy: `script-src 'self'`, `connect-src 'none'`. External links use an exact allowlist.
+- Mock: `LIMITLIGHT_MOCK_N` above 6 adds fake local LLMs for layout tests.
 
 ## Windows 1.4.0
 

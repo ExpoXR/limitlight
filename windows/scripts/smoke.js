@@ -14,6 +14,7 @@ const env = {
   LIMITLIGHT_MOCK: '85,97',
   LIMITLIGHT_MOCK_N: '6',
   LIMITLIGHT_MOCK_STATES: '1',
+  LIMITLIGHT_ACTIVE: '1', // every mock provider "in use": shows the multi-colour orbit
   LIMITLIGHT_DEBUG_SHOT: out,
   LIMITLIGHT_USER_DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'limitlight-smoke-')),
 };

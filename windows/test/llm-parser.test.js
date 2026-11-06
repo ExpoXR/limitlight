@@ -26,8 +26,10 @@ test('Ollama stream final counts', () => {
   assert.deepEqual(parse('application/x-ndjson', readFixture('llm', 'ollama.ndjson')), { in: 30, out: 7, est: false });
 });
 
-test('no usage: estimated from request bytes and content chunks, malformed lines ignored', () => {
-  assert.deepEqual(parse('text/event-stream', readFixture('llm', 'nousage.sse'), 400), { in: 100, out: 3, est: true });
+test('no usage: estimated at ~4 characters per token (request bytes, streamed text), malformed lines ignored', () => {
+  assert.deepEqual(parse('text/event-stream', readFixture('llm', 'nousage.sse'), 400), { in: 100, out: 1, est: true }); // "abc"
+  const long = Array.from({ length: 10 }, () => 'data: {"choices":[{"delta":{"content":"word "}}]}\n\n').join('');
+  assert.deepEqual(parse('text/event-stream', long, 0), { in: 0, out: 13, est: true }); // 50 characters, not 10 chunks
 });
 
 test('nothing countable yields null', () => {

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { failure } = require('../provider-state');
+const { failure, requestSignal } = require('../provider-state');
 
 const CRED = path.join(os.homedir(), '.gemini', 'oauth_creds.json');
 const API = 'https://cloudcode-pa.googleapis.com/v1internal';
@@ -14,12 +14,12 @@ const creds = () => {
   }
 };
 
-async function post(method, token, body) {
+async function post(method, token, body, signal) {
   return fetch(`${API}:${method}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10000),
+    signal: requestSignal(signal),
   });
 }
 
@@ -31,12 +31,12 @@ const httpFail = (status) =>
       ? failure('rate_limited', 'Rate limited')
       : failure('unknown', `HTTP ${status}`);
 
-async function fetchGemini({ creds: c = creds(), now = Date.now() } = {}) {
+async function fetchGemini({ creds: c = creds(), now = Date.now(), signal } = {}) {
   if (!c || !c.access_token) return failure('not_linked', 'Not linked');
   if (c.expiry_date && c.expiry_date < now) return failure('unauthorized', 'Token expired - run gemini once');
   let la, q;
   try {
-    la = await post('loadCodeAssist', c.access_token, { metadata: { ideType: 'IDE_UNSPECIFIED', platform: 'PLATFORM_UNSPECIFIED', pluginType: 'GEMINI' } });
+    la = await post('loadCodeAssist', c.access_token, { metadata: { ideType: 'IDE_UNSPECIFIED', platform: 'PLATFORM_UNSPECIFIED', pluginType: 'GEMINI' } }, signal);
   } catch {
     return failure('offline', 'Offline');
   }
@@ -46,7 +46,7 @@ async function fetchGemini({ creds: c = creds(), now = Date.now() } = {}) {
     const cp = lj.cloudaicompanionProject;
     const project = typeof cp === 'object' && cp ? cp.id : cp;
     try {
-      q = await post('retrieveUserQuota', c.access_token, project ? { project } : {});
+      q = await post('retrieveUserQuota', c.access_token, project ? { project } : {}, signal);
     } catch {
       return failure('offline', 'Offline');
     }

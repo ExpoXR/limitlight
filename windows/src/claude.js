@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { failure } = require('./provider-state');
+const { failure, requestSignal } = require('./provider-state');
 
 const CRED = path.join(os.homedir(), '.claude', '.credentials.json');
 const URL = 'https://api.anthropic.com/api/oauth/usage';
@@ -28,7 +28,7 @@ function retryAfterMs(h, now = Date.now()) {
 }
 
 // Read-only: never refreshes or writes credentials. Token stays in this process.
-async function fetchClaude({ cred = CRED } = {}) {
+async function fetchClaude({ cred = CRED, signal } = {}) {
   let oauth;
   try {
     oauth = JSON.parse(fs.readFileSync(cred, 'utf8')).claudeAiOauth;
@@ -41,7 +41,7 @@ async function fetchClaude({ cred = CRED } = {}) {
   try {
     res = await fetch(URL, {
       headers: { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20' },
-      signal: AbortSignal.timeout(10000),
+      signal: requestSignal(signal),
     });
   } catch {
     return failure('offline', 'Offline');

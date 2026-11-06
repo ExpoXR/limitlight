@@ -2,7 +2,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { log } = require('../log');
-const { failure } = require('../provider-state');
+const { failure, requestSignal } = require('../provider-state');
 
 const DB = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Cursor', 'User', 'globalStorage', 'state.vscdb');
 let cache = { sig: '', token: null };
@@ -49,7 +49,7 @@ function userId(jwt) {
   }
 }
 
-async function fetchCursor({ token } = {}) {
+async function fetchCursor({ token, signal } = {}) {
   token = token || (await getToken());
   if (!token) return failure('not_linked', 'Not signed in to Cursor');
   const uid = userId(token);
@@ -58,7 +58,7 @@ async function fetchCursor({ token } = {}) {
   try {
     res = await fetch('https://cursor.com/api/usage-summary', {
       headers: { Cookie: `WorkosCursorSessionToken=${uid}%3A%3A${token}`, Accept: 'application/json' },
-      signal: AbortSignal.timeout(10000),
+      signal: requestSignal(signal),
     });
   } catch {
     return failure('offline', 'Offline');

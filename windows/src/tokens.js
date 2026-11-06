@@ -1,12 +1,23 @@
-// Secondary data: local token totals (today / 7d). Cached per file by mtime+size.
+// Local token totals for Claude Code and Codex (plan.md §7), built from a per-file ledger.
+//
+// Every usage event becomes an entry { eventId?, timestamp, input, cached, output }:
+//   input  = new input tokens (Claude: input + cache creation; Codex: input - cached input)
+//   cached = input re-read from the prompt cache
+//   output = output tokens
+// "processed" = input + cached + output (all tokens the model handled); "new" = input + output.
+// Totals come from each event's own timestamp, never from file modification times:
+//   today = since local midnight (DST-safe: Date#setHours), week = rolling 7 x 24 h.
+//
+// Files are indexed incrementally: an append-only log is read from where the last pass stopped,
+// a truncated or replaced file is re-read, deleted files are forgotten, and entries older than
+// the 7-day window plus one day are pruned. Re-running is idempotent; a restart gives the same totals.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const readline = require('readline');
 
 const DAY = 86400000;
-const claudeCache = new Map(); // file -> {sig, entries:[[ts,tok]]}
-const codexCache = new Map(); // file -> {sig, tok}
+const KEEP_MS = 8 * DAY;
+const CHUNK = 4 * 1024 * 1024;
 
 function startOfToday(now) {
   const d = new Date(now);
@@ -29,94 +40,137 @@ function walk(dir, depth, cb) {
   }
 }
 
-async function claudeEntries(file, st) {
-  const sig = `${st.mtimeMs}:${st.size}`;
-  const c = claudeCache.get(file);
-  if (c && c.sig === sig) return c.entries;
-  const entries = [];
-  const seen = new Set();
-  const rl = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
-  for await (const line of rl) {
-    if (!line.includes('"usage"') || !line.includes('"assistant"')) continue;
-    try {
-      const o = JSON.parse(line);
-      const u = o.message && o.message.usage;
-      if (!u) continue;
-      const key = (o.message.id || '') + (o.requestId || '');
-      if (key && seen.has(key)) continue;
-      seen.add(key);
-      const tok = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0);
-      const ts = Date.parse(o.timestamp);
-      if (tok && ts) entries.push([ts, tok]);
-    } catch {}
-  }
-  claudeCache.set(file, { sig, entries });
-  return entries;
-}
+const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0); // malformed or negative counts -> 0
 
-async function claudeTokens(root = path.join(os.homedir(), '.claude', 'projects'), now = Date.now()) {
-  const t0 = startOfToday(now);
-  const files = [];
-  walk(root, 2, (f) => {
-    try {
-      const st = fs.statSync(f);
-      if (now - st.mtimeMs < 7 * DAY) files.push([f, st]);
-    } catch {}
-  });
-  let today = 0;
-  let week = 0;
-  for (const [f, st] of files) {
-    for (const [ts, tok] of await claudeEntries(f, st)) {
-      if (ts >= now - 7 * DAY) week += tok;
-      if (ts >= t0) today += tok;
-    }
-  }
-  return { today, week };
-}
-
-function codexFileTokens(file, st) {
-  const sig = `${st.mtimeMs}:${st.size}`;
-  const c = codexCache.get(file);
-  if (c && c.sig === sig) return c.tok;
-  let tok = 0;
+// ---------- line parsers (pure) ----------
+// Claude Code: one line per assistant message part; the same message id can repeat (streamed parts,
+// resumed sessions copying history), deduplicated at aggregation time.
+function claudeLine(line, idx) {
+  if (!line.includes('"usage"') || !line.includes('"assistant"')) return;
+  let o;
   try {
-    const fd = fs.openSync(file, 'r');
-    const len = Math.min(st.size, 512 * 1024);
-    const buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, st.size - len);
-    fs.closeSync(fd);
-    const lines = buf.toString('utf8').split('\n');
-    for (let i = lines.length - 1; i >= 0; i--) {
-      if (!lines[i].includes('"total_token_usage"')) continue;
-      try {
-        const o = JSON.parse(lines[i]);
-        const t = o.payload && o.payload.info && o.payload.info.total_token_usage;
-        if (t) {
-          // cached input is re-read context, not new spend
-          tok = (t.input_tokens || 0) - (t.cached_input_tokens || 0) + (t.output_tokens || 0);
-          break;
-        }
-      } catch {}
+    o = JSON.parse(line);
+  } catch {
+    return;
+  }
+  const u = o.message && o.message.usage;
+  const timestamp = Date.parse(o.timestamp);
+  if (!u || !timestamp) return;
+  const e = {
+    eventId: o.message.id || o.requestId ? `${o.message.id || ''}:${o.requestId || ''}` : null,
+    timestamp,
+    input: num(u.input_tokens) + num(u.cache_creation_input_tokens),
+    cached: num(u.cache_read_input_tokens),
+    output: num(u.output_tokens),
+  };
+  if (e.input + e.cached + e.output) idx.entries.push(e);
+}
+
+// Codex: token_count events carry the session's cumulative total; each event's delta is attributed
+// to that event's timestamp. A total that goes down means the counter restarted: count it from zero.
+function codexLine(line, idx) {
+  if (!line.includes('"total_token_usage"')) return;
+  let o;
+  try {
+    o = JSON.parse(line);
+  } catch {
+    return;
+  }
+  const t = o.payload && o.payload.info && o.payload.info.total_token_usage;
+  const timestamp = Date.parse(o.timestamp);
+  if (!t || !timestamp) return;
+  const cur = { input: num(t.input_tokens), cached: num(t.cached_input_tokens), output: num(t.output_tokens) };
+  const last = idx.last || { input: 0, cached: 0, output: 0 };
+  const reset = cur.input < last.input || cur.cached < last.cached || cur.output < last.output;
+  const base = reset ? { input: 0, cached: 0, output: 0 } : last;
+  idx.last = cur;
+  const dCached = cur.cached - base.cached;
+  const e = { timestamp, input: Math.max(0, cur.input - base.input - dCached), cached: dCached, output: cur.output - base.output };
+  if (e.input + e.cached + e.output) idx.entries.push(e);
+}
+
+// ---------- incremental file index ----------
+// idx: { ino, size, mtimeMs, offset, entries, last? }
+function indexFile(file, st, idx, parseLine) {
+  if (!idx || st.ino !== idx.ino || st.size < idx.offset) idx = { ino: st.ino, size: 0, mtimeMs: 0, offset: 0, entries: [] };
+  if (st.size === idx.size && st.mtimeMs === idx.mtimeMs) return idx;
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    while (idx.offset < st.size) {
+      const len = Math.min(CHUNK, st.size - idx.offset);
+      const buf = Buffer.alloc(len);
+      const got = fs.readSync(fd, buf, 0, len, idx.offset);
+      const end = buf.lastIndexOf(10, got - 1); // last complete line; a partial tail waits for next time
+      if (end < 0) {
+        if (got === CHUNK) idx.offset += got; // a single line longer than CHUNK is not usage data
+        break;
+      }
+      for (const line of buf.toString('utf8', 0, end).split('\n')) if (line) parseLine(line, idx);
+      idx.offset += end + 1;
+      if (got < len) break;
     }
-  } catch {}
-  codexCache.set(file, { sig, tok });
-  return tok;
+  } catch {
+    // unreadable right now (locked, vanished): keep what we have and retry next pass
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+  idx.size = st.size;
+  idx.mtimeMs = st.mtimeMs;
+  return idx;
 }
 
-function codexTokens(root = path.join(os.homedir(), '.codex', 'sessions'), now = Date.now()) {
+function makeSource(defaultRoot, depth, parseLine) {
+  const cache = new Map(); // file -> idx
+  return (root = defaultRoot, now = Date.now()) => {
+    const seen = new Set();
+    walk(root, depth, (f) => {
+      let st;
+      try {
+        st = fs.statSync(f);
+      } catch {
+        return;
+      }
+      if (now - st.mtimeMs >= KEEP_MS) return; // untouched for 8 days: holds no event in the window
+      seen.add(f);
+      const idx = indexFile(f, st, cache.get(f), parseLine);
+      idx.entries = idx.entries.filter((e) => e.timestamp >= now - KEEP_MS);
+      cache.set(f, idx);
+    });
+    for (const f of cache.keys()) if (!seen.has(f)) cache.delete(f);
+    return aggregate([...cache.values()].flatMap((i) => i.entries), now);
+  };
+}
+
+// Same event seen twice (repeated message id): keep the largest reading of it.
+function aggregate(entries, now) {
+  const byId = new Map();
+  const loose = [];
+  for (const e of entries) {
+    if (!e.eventId) loose.push(e);
+    else {
+      const prev = byId.get(e.eventId);
+      if (!prev || e.input + e.cached + e.output > prev.input + prev.cached + prev.output) byId.set(e.eventId, e);
+    }
+  }
   const t0 = startOfToday(now);
-  let today = 0;
-  let week = 0;
-  walk(root, 3, (f) => {
-    try {
-      const st = fs.statSync(f);
-      if (now - st.mtimeMs >= 7 * DAY) return;
-      const tok = codexFileTokens(f, st);
-      week += tok;
-      if (st.mtimeMs >= t0) today += tok;
-    } catch {}
-  });
-  return { today, week };
+  const w0 = now - 7 * DAY;
+  const out = { today: 0, todayNew: 0, week: 0, weekNew: 0 };
+  for (const e of [...loose, ...byId.values()]) {
+    if (e.timestamp > now || e.timestamp < w0) continue;
+    const all = e.input + e.cached + e.output;
+    const fresh = e.input + e.output;
+    out.week += all;
+    out.weekNew += fresh;
+    if (e.timestamp >= t0) {
+      out.today += all;
+      out.todayNew += fresh;
+    }
+  }
+  return out;
 }
 
-module.exports = { claudeTokens, codexTokens };
+const claudeTokens = makeSource(path.join(os.homedir(), '.claude', 'projects'), 2, claudeLine);
+const codexTokens = makeSource(path.join(os.homedir(), '.codex', 'sessions'), 3, codexLine);
+
+module.exports = { claudeTokens, codexTokens, startOfToday, aggregate, claudeLine, codexLine, indexFile, makeSource };

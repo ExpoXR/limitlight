@@ -4,9 +4,12 @@
 const http = require('http');
 const https = require('https');
 const net = require('net');
+const crypto = require('crypto');
+const { pipeline } = require('stream');
 const fs = require('fs');
 const path = require('path');
 const { userData } = require('./paths');
+const storage = require('./storage');
 const { log } = require('./log');
 
 const servers = new Map(); // id -> { server, port, baseUrl, error }
@@ -19,12 +22,36 @@ let changeCb = () => {};
 const file = () => path.join(userData(), 'llm-usage.json');
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+// llm-usage.json v2: { schemaVersion: 2, llms: { id: { total: C, days: { 'YYYY-MM-DD': C } } } }
+// with C = { in, out, estIn, estOut }: exact counts and estimates are kept apart.
+// v1 was { id: { total: {in,out}, days, est } } with one sticky "estimated" flag; a v1 entry that was
+// ever estimated cannot be split, so all of it becomes estimate (it was shown with ~ already). Pure.
+const counter = (c = {}, est = false) =>
+  est ? { in: 0, out: 0, estIn: c.in || 0, estOut: c.out || 0 } : { in: c.in || 0, out: c.out || 0, estIn: c.estIn || 0, estOut: c.estOut || 0 };
+
+function migrateUsage(raw) {
+  if (raw && raw.schemaVersion === 2 && raw.llms && typeof raw.llms === 'object') return raw;
+  const llms = {};
+  for (const [id, u] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+    if (!u || typeof u !== 'object' || !u.total) continue; // one bad row never drops the others
+    const est = !!u.est;
+    const days = {};
+    for (const [k, d] of Object.entries(u.days || {})) days[k] = counter(d, est);
+    llms[id] = { total: counter(u.total, est), days };
+  }
+  return { schemaVersion: 2, llms };
+}
+
 function load() {
   if (usage) return usage;
-  try {
-    usage = JSON.parse(fs.readFileSync(file(), 'utf8'));
-  } catch {
-    usage = {};
+  const raw = storage.read(file(), {}).value;
+  usage = migrateUsage(raw);
+  if (usage !== raw && raw && Object.keys(raw).length) {
+    // keep the v1 file as an export before it is rewritten in the new format
+    try {
+      fs.writeFileSync(file().replace(/\.json$/, '.v1.json'), JSON.stringify(raw));
+    } catch {}
+    scheduleSave();
   }
   return usage;
 }
@@ -33,22 +60,23 @@ function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try {
-      fs.writeFileSync(file(), JSON.stringify(load()));
+      storage.write(file(), load());
     } catch (e) {
-      log('[llm] save failed', e.message);
+      log.error('[llm] save failed', e.code || e.message);
     }
   }, 2000);
 }
 
 function add(id, inTok, outTok, est) {
-  const u = (load()[id] = load()[id] || { total: { in: 0, out: 0 }, days: {}, est: false });
+  const all = load().llms;
+  const u = (all[id] = all[id] || { total: counter(), days: {} });
   const k = dayKey();
-  const d = (u.days[k] = u.days[k] || { in: 0, out: 0 });
-  d.in += inTok;
-  d.out += outTok;
-  u.total.in += inTok;
-  u.total.out += outTok;
-  if (est) u.est = true;
+  const d = (u.days[k] = u.days[k] || counter());
+  const [fi, fo] = est ? ['estIn', 'estOut'] : ['in', 'out'];
+  d[fi] += inTok;
+  d[fo] += outTok;
+  u.total[fi] += inTok;
+  u.total[fo] += outTok;
   const keys = Object.keys(u.days).sort();
   while (keys.length > 60) delete u.days[keys.shift()];
   scheduleSave();
@@ -56,15 +84,27 @@ function add(id, inTok, outTok, est) {
 }
 
 // ---------- response parsing ----------
+// Exact usage: OpenAI (usage / final stream chunk), Anthropic (message_start + message_delta),
+// Ollama (prompt_eval_count / eval_count). Without any: estimate ~4 characters per token from the
+// request size and the streamed text (marked as an estimate, kept apart from exact counts).
+const MAX_WHOLE_JSON = 8e6; // bytes of a non-streamed JSON body kept for a final parse
+const MAX_LINE = 2e6; // longer SSE / NDJSON lines are dropped
+
 function makeParser(contentType, reqBytes) {
   const wantWhole = /application\/json/i.test(contentType || '');
   let buf = '';
   let whole = '';
-  let wholeSize = 0;
   let maxIn = 0;
   let maxOut = 0;
-  let chunks = 0;
+  let chars = 0;
 
+  const text = (o) => {
+    const c = o.choices && o.choices[0];
+    for (const t of [c && c.delta && c.delta.content, c && c.message && c.message.content, typeof o.response === 'string' && o.response, o.message && typeof o.message.content === 'string' && o.message.content, o.delta && o.delta.text]) {
+      if (typeof t === 'string' && t) return t.length;
+    }
+    return 0;
+  };
   const feed = (o) => {
     if (!o || typeof o !== 'object') return;
     for (const u of [o.usage, o.message && o.message.usage, o.response && o.response.usage]) {
@@ -74,8 +114,7 @@ function makeParser(contentType, reqBytes) {
     }
     if (typeof o.prompt_eval_count === 'number') maxIn = Math.max(maxIn, o.prompt_eval_count); // Ollama
     if (typeof o.eval_count === 'number') maxOut = Math.max(maxOut, o.eval_count);
-    const c = o.choices && o.choices[0];
-    if ((c && c.delta && c.delta.content) || (typeof o.response === 'string' && o.response) || (o.message && typeof o.message.content === 'string' && o.message.content) || (o.delta && o.delta.text)) chunks++;
+    chars += text(o);
   };
 
   const line = (l) => {
@@ -90,92 +129,167 @@ function makeParser(contentType, reqBytes) {
   return {
     push(chunk) {
       const s = chunk.toString('utf8');
-      if (wantWhole && wholeSize < 8e6) {
-        whole += s;
-        wholeSize += s.length;
-      }
+      if (wantWhole && whole.length < MAX_WHOLE_JSON) whole += s;
       buf += s;
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         line(buf.slice(0, i));
         buf = buf.slice(i + 1);
       }
-      if (buf.length > 2e6) buf = ''; // runaway line
+      if (buf.length > MAX_LINE) buf = ''; // runaway line
     },
     result() {
       if (buf) line(buf);
       if (!maxIn && !maxOut && wantWhole && whole) {
+        chars = 0;
         try {
           feed(JSON.parse(whole));
         } catch {}
       }
       if (maxIn || maxOut) return { in: maxIn, out: maxOut, est: false };
-      if (chunks > 0) return { in: Math.ceil(reqBytes / 4), out: chunks, est: true }; // no usage reported: estimate
+      if (chars > 0) return { in: Math.ceil(reqBytes / 4), out: Math.ceil(chars / 4), est: true };
       return null;
     },
   };
 }
 
+// ---------- target validation ----------
+const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/i;
+
+// -> { ok: true, baseUrl, remote } | { ok: false, error }. ownPorts: every LimitLight proxy port.
+function validateTarget(raw, ownPorts = []) {
+  let u;
+  try {
+    u = new URL(String(raw || '').trim());
+  } catch {
+    return { ok: false, error: 'Enter a full address, e.g. http://localhost:11434' };
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, error: 'Only http:// and https:// addresses work.' };
+  if (u.username || u.password) return { ok: false, error: 'Remove the user name and password from the address.' };
+  if (u.hash || u.search) return { ok: false, error: 'Remove the ?… or #… part from the address.' };
+  const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
+  if (LOOPBACK.test(u.hostname) && ownPorts.includes(port)) return { ok: false, error: 'That is a LimitLight address. Enter the real server address.' };
+  return { ok: true, baseUrl: (u.origin + u.pathname).replace(/\/+$/, ''), remote: !LOOPBACK.test(u.hostname) };
+}
+
 // ---------- proxy ----------
-function handler(id, baseUrl) {
+const limits = {
+  connectMs: 10000, // upstream TCP/TLS connect
+  idleMs: 300000, // upstream silence (no headers / no data); long generations need minutes
+  maxBodyBytes: 32 * 1024 * 1024, // request body
+  maxPerProxy: 16,
+  maxTotal: 64,
+  headersTimeoutMs: 10000, // slow clients sending headers (slowloris)
+  requestTimeoutMs: 120000, // slow clients sending the body
+};
+let stopping = false;
+let totalInflight = 0;
+const health = {}; // id -> { lastOkAt, lastError: { at, category } }
+
+const HOP = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade'];
+function endToEnd(h) {
+  const out = { ...h };
+  const listed = String(h.connection || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  for (const k of [...HOP, ...listed]) delete out[k];
+  return out;
+}
+
+const json = (res, status, error, extra = {}) => {
+  res.writeHead(status, { 'content-type': 'application/json', ...extra });
+  res.end(JSON.stringify({ error }));
+};
+
+// A web page in any browser can send requests to 127.0.0.1. Browser requests always carry Origin or
+// Sec-Fetch-Site; desktop tools and scripts do not. Without an access token they are refused.
+const fromBrowser = (req) => !!req.headers.origin || (!!req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'none');
+
+function tokenOk(req, token) {
+  const given = req.headers['x-limitlight-token'] || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!given) return false;
+  const a = Buffer.from(String(given));
+  const b = Buffer.from(token);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function handler(l) {
+  const { id } = l;
   return (req, res) => {
-    let target;
-    try {
-      target = new URL(baseUrl.replace(/\/+$/, '') + req.url);
-    } catch {
-      res.writeHead(400);
-      return res.end('Bad target');
+    if (stopping) return json(res, 503, 'LimitLight is shutting down');
+    if (l.token ? !tokenOk(req, l.token) : fromBrowser(req)) {
+      return json(res, l.token ? 401 : 403, l.token ? 'LimitLight access token missing or wrong (X-LimitLight-Token)' : 'LimitLight refuses requests from web pages. Set an access token for this LLM to allow them.');
     }
+    if ((inflight[id] || 0) >= limits.maxPerProxy || totalInflight >= limits.maxTotal) return json(res, 503, 'LimitLight proxy busy, retry shortly', { 'retry-after': '1' });
+    if (Number(req.headers['content-length']) > limits.maxBodyBytes) return json(res, 413, `Request larger than ${limits.maxBodyBytes} bytes`);
+    const target = new URL(l.baseUrl + req.url);
     const mod = target.protocol === 'https:' ? https : http;
-    const headers = { ...req.headers, host: target.host };
+    const headers = endToEnd(req.headers);
+    headers.host = target.host;
     delete headers['accept-encoding']; // keep responses plain so they can be read
+    delete headers['x-limitlight-token'];
+    if (l.token && tokenOk({ headers: { authorization: req.headers.authorization } }, l.token)) delete headers.authorization; // ours, not the upstream's
     let reqBytes = 0;
     inflight[id] = (inflight[id] || 0) + 1;
+    totalInflight++;
     lastAct[id] = Date.now();
     let done = false;
+    let parser = null;
+    const h = (health[id] = health[id] || { lastOkAt: null, lastError: null });
+    const fail = (category) => (h.lastError = { at: Date.now(), category });
     const finish = (r) => {
       if (done) return;
       done = true;
       inflight[id] = Math.max(0, (inflight[id] || 1) - 1);
+      totalInflight = Math.max(0, totalInflight - 1);
       lastAct[id] = Date.now();
       if (r) add(id, r.in, r.out, r.est);
       else changeCb(id);
     };
 
-    let parser = null;
     const preq = mod.request(target, { method: req.method, headers }, (pres) => {
       const ok = pres.statusCode >= 200 && pres.statusCode < 300;
+      if (ok) h.lastOkAt = Date.now();
+      else fail(`upstream HTTP ${pres.statusCode}`);
       parser = ok ? makeParser(pres.headers['content-type'], reqBytes) : null;
-      res.writeHead(pres.statusCode, pres.headers);
+      res.writeHead(pres.statusCode, endToEnd(pres.headers)); // redirects pass through, never followed
       pres.on('data', (c) => {
-        res.write(c);
         if (parser) parser.push(c);
         lastAct[id] = Date.now();
       });
-      pres.on('end', () => {
-        res.end();
+      // pipeline: honours backpressure (upstream pauses while the client is slow) and cleans up both ends
+      pipeline(pres, res, (err) => {
+        if (err && !done) fail('stream interrupted');
         finish(parser ? parser.result() : null);
       });
-      pres.on('error', () => {
-        res.destroy();
-        finish(null);
-      });
     });
+    preq.on('socket', (s) => {
+      if (!s.connecting) return;
+      const t = setTimeout(() => preq.destroy(Object.assign(new Error('connect timeout'), { code: 'ECONNTIMEOUT' })), limits.connectMs);
+      s.once('connect', () => clearTimeout(t));
+      s.once('secureConnect', () => clearTimeout(t));
+      s.once('close', () => clearTimeout(t));
+    });
+    preq.setTimeout(limits.idleMs, () => preq.destroy(Object.assign(new Error('upstream silent too long'), { code: 'EIDLE' })));
     preq.on('error', (e) => {
-      if (!res.headersSent) {
-        res.writeHead(502, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: `LimitLight proxy could not reach ${target.host}: ${e.message}` }));
-      } else res.destroy();
-      finish(null);
+      const timeout = e.code === 'ECONNTIMEOUT' || e.code === 'EIDLE';
+      if (!done) fail(timeout ? 'timeout' : res.writableEnded ? 'stream interrupted' : 'unreachable');
+      if (!res.headersSent) json(res, timeout ? 504 : 502, `LimitLight proxy could not reach ${target.host}: ${e.message}`);
+      else res.destroy();
+      finish(parser ? parser.result() : null);
     });
     res.on('close', () => {
       if (done) return;
-      // client went away before the upstream finished: stop the upstream request (so the LLM stops
-      // generating) and still count the tokens seen so far
+      // client went away first: stop the upstream (so the LLM stops generating), keep the tokens so far
       preq.destroy();
       finish(parser ? parser.result() : null);
     });
-    req.on('data', (c) => (reqBytes += c.length));
+    req.on('data', (c) => {
+      reqBytes += c.length;
+      if (reqBytes > limits.maxBodyBytes && !done) {
+        preq.destroy();
+        if (!res.headersSent) json(res, 413, `Request larger than ${limits.maxBodyBytes} bytes`);
+        finish(null);
+      }
+    });
     req.pipe(preq);
   };
 }
@@ -190,28 +304,56 @@ function stop(id) {
   servers.delete(id);
 }
 
-function start(l) {
-  const entry = { server: null, port: l.port, baseUrl: l.baseUrl, error: null };
-  const server = http.createServer(handler(l.id, l.baseUrl));
+function start(l, ownPorts) {
+  const entry = { server: null, port: l.port, baseUrl: l.baseUrl, token: l.token || null, error: null };
+  servers.set(l.id, entry);
+  const v = validateTarget(l.baseUrl, ownPorts);
+  if (!v.ok) {
+    entry.error = v.error;
+    return changeCb(l.id);
+  }
+  // Node only checks header/request timeouts every connectionsCheckingInterval (30 s by default)
+  const server = http.createServer({ connectionsCheckingInterval: Math.max(100, Math.min(5000, limits.headersTimeoutMs / 2)) }, handler({ ...l, baseUrl: v.baseUrl }));
+  server.headersTimeout = limits.headersTimeoutMs;
+  server.requestTimeout = limits.requestTimeoutMs;
+  server.on('upgrade', (_req, socket) => socket.end('HTTP/1.1 501 Not Implemented\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'));
   entry.server = server;
   server.on('error', (e) => {
     entry.error = e.code === 'EADDRINUSE' ? `Port ${l.port} is busy` : e.message;
-    log('[llm] server error', l.id, entry.error);
+    log.warn('[llm] server error', l.id, entry.error);
     changeCb(l.id);
   });
   server.listen(l.port, '127.0.0.1');
-  servers.set(l.id, entry);
 }
 
-// Make running proxies match the configured list.
+// Make running proxies match the configured list. Items: { id, port, baseUrl, token? }
 function sync(list) {
+  stopping = false;
   const want = new Map(list.map((l) => [l.id, l]));
   for (const id of [...servers.keys()]) {
     const l = want.get(id);
     const s = servers.get(id);
-    if (!l || l.port !== s.port || l.baseUrl !== s.baseUrl) stop(id);
+    if (!l || l.port !== s.port || l.baseUrl !== s.baseUrl || (l.token || null) !== s.token) stop(id);
   }
-  for (const l of list) if (!servers.has(l.id)) start(l);
+  const ports = list.map((l) => l.port);
+  for (const l of list) if (!servers.has(l.id)) start(l, ports);
+}
+
+// Health check without a paid generation: the model list. OpenAI-style first, then Ollama.
+async function testUpstream(baseUrl, { signal } = {}) {
+  let last = 'unreachable';
+  for (const p of ['/v1/models', '/api/tags']) {
+    try {
+      const r = await fetch(baseUrl + p, { signal: signal || AbortSignal.timeout(5000) });
+      if (r.ok) return { ok: true, detail: `Reachable (${p} answered ${r.status})` };
+      last = `HTTP ${r.status} on ${p}`;
+      if (r.status === 401 || r.status === 403) return { ok: true, detail: `Reachable, needs your API key (${p} answered ${r.status})` };
+    } catch (e) {
+      last = e.name === 'TimeoutError' ? 'no answer within 5 s' : 'unreachable';
+      break;
+    }
+  }
+  return { ok: false, detail: last };
 }
 
 function freePort(from, taken) {
@@ -229,15 +371,32 @@ function freePort(from, taken) {
 }
 
 function stats(id) {
-  const u = load()[id];
-  const d = (u && u.days[dayKey()]) || { in: 0, out: 0 };
-  const t = (u && u.total) || { in: 0, out: 0 };
-  return { today: d.in + d.out, todayIn: d.in, todayOut: d.out, total: t.in + t.out, totalIn: t.in, totalOut: t.out, est: !!(u && u.est) };
+  const u = load().llms[id];
+  const d = counter(u && u.days[dayKey()]);
+  const t = counter(u && u.total);
+  return {
+    today: d.in + d.out + d.estIn + d.estOut,
+    todayIn: d.in + d.estIn,
+    todayOut: d.out + d.estOut,
+    todayEst: d.estIn + d.estOut > 0,
+    total: t.in + t.out + t.estIn + t.estOut,
+    totalIn: t.in + t.estIn,
+    totalOut: t.out + t.estOut,
+    totalEst: t.estIn + t.estOut > 0,
+  };
 }
 
 function status(id) {
   const s = servers.get(id);
-  return { port: s ? s.port : null, error: s ? s.error : 'Not running' };
+  const h = health[id] || {};
+  return {
+    port: s ? s.port : null,
+    error: s ? s.error : 'Not running',
+    listening: !!(s && s.server && s.server.listening),
+    active: inflight[id] || 0,
+    lastOkAt: h.lastOkAt || null,
+    lastError: h.lastError || null,
+  };
 }
 
 module.exports = {
@@ -247,23 +406,31 @@ module.exports = {
   freePort,
   stats,
   status,
+  migrateUsage,
   reset(id) {
-    delete load()[id];
+    delete load().llms[id];
     scheduleSave();
     changeCb(id);
   },
-  forget(id) {
-    stop(id);
-    delete load()[id];
+  // counters only (the proxy is stopped by sync); used after the "undo remove" window
+  dropUsage(id) {
+    delete load().llms[id];
+    delete health[id];
     scheduleSave();
   },
+  validateTarget,
+  testUpstream,
+  limits,
   lastActivity: (id) => ((inflight[id] || 0) > 0 ? Date.now() : lastAct[id] || 0),
   onChange: (cb) => (changeCb = cb),
-  stopAll: () => [...servers.keys()].forEach(stop),
+  stopAll: () => {
+    stopping = true; // requests arriving during shutdown get 503
+    [...servers.keys()].forEach(stop);
+  },
   flush: () => {
     clearTimeout(saveTimer);
     try {
-      fs.writeFileSync(file(), JSON.stringify(load()));
+      storage.write(file(), load());
     } catch {}
   },
 };

@@ -57,7 +57,9 @@ test('proxy forwards unchanged, counts usage, and cancels upstream when the clie
   ac.abort();
   await sleep(100);
   assert.equal(upstreamClosed, true);
-  assert.equal(llm.stats('llm:test').est, true); // partial stream counted as an estimate
+  const s = llm.stats('llm:test');
+  assert.equal(s.todayEst, true); // partial stream counted as an estimate...
+  assert.ok(s.total > 7); // ...on top of the exact 7, which stays exact
 });
 
 test('unreachable upstream answers 502 with a JSON error', async (t) => {

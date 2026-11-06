@@ -9,6 +9,9 @@ let orbitOn = true;
 let pinned = false;
 let hover = false;
 let leaveTimer = null;
+let warnPct = 80;
+let critPct = 95;
+let maxVisible = 6;
 
 // ---------- appearance ----------
 function applyAppearance(a) {
@@ -17,14 +20,25 @@ function applyAppearance(a) {
   const r = document.documentElement.style;
   r.setProperty('--glass-rgb', `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`);
   r.setProperty('--glass-a', String(a.alpha));
+  const m = parseInt((a.rim || '#ffffff').slice(1), 16);
+  r.setProperty('--rim-rgb', `${(m >> 16) & 255}, ${(m >> 8) & 255}, ${m & 255}`);
+  const rad = Number.isFinite(a.radius) ? a.radius : 20;
+  r.setProperty('--r', rad + 'px'); // collapsed; CSS caps it at half the pill height anyway
+  r.setProperty('--re', Math.round(rad * 1.5) + 'px'); // expanded panel
   orbitOn = a.orbit !== false;
-  applyOrbit();
+  if (Number.isFinite(a.warnPct)) warnPct = a.warnPct;
+  if (Number.isFinite(a.critPct)) critPct = a.critPct;
+  if (Number.isFinite(a.maxVisible) && a.maxVisible !== maxVisible) {
+    maxVisible = a.maxVisible;
+    builtKey = ''; // collapsed layout depends on it
+  }
+  render();
 }
 window.island.getAppearance().then(applyAppearance);
 window.island.onAppearance(applyAppearance);
 
 // ---------- helpers ----------
-const lvl = (p) => (p >= 95 ? 'lvl-crit' : p >= 80 ? 'lvl-warn' : '');
+const lvl = (p) => (p >= critPct ? 'lvl-crit' : p >= warnPct ? 'lvl-warn' : '');
 const LV = ['lvl-warn', 'lvl-crit'];
 
 function setLvl(el, cls) {
@@ -58,12 +72,21 @@ function fmtAgo(ts) {
   return h < 48 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`;
 }
 
+const worstPct = (p) => Math.max(-1, ...(p.windows || []).map((w) => (typeof w.pct === 'number' ? w.pct : -1)));
+// Limit level as icon + words, so it never depends on colour alone.
+function levelText(p) {
+  const w = worstPct(p);
+  return w >= critPct ? '\u25a0 Critical' : w >= warnPct ? '\u25b2 Nearing limit' : '';
+}
+
 // Header marker: always text, never colour alone.
 function statusText(p) {
   const e = p.error || {};
+  if (p.status === 'current') return levelText(p);
   if (p.status === 'loading') return 'Loading...';
   if (p.status === 'error') return e.message || 'Error';
   if (p.status !== 'stale') return '';
+  if (e.code === 'cached') return `Saved from last run - updated ${p.dataAt ? fmtAgo(p.dataAt) : '?'}, refreshing soon`;
   const retry = e.retryAt && e.retryAt > Date.now() ? `, retry ${fmtReset(e.retryAt).replace('resets ', '')}` : '';
   return `Stale: ${e.message || 'update failed'}${retry} - updated ${p.dataAt ? fmtAgo(p.dataAt) : '?'}`;
 }
@@ -89,8 +112,9 @@ function structureKey(list) {
 function build(list) {
   miniBox.textContent = '';
   fullBox.textContent = '';
-  for (const p of list) {
+  list.forEach((p, i) => {
     const m = el('div', 'm');
+    m.hidden = i >= maxVisible; // collapsed pill: first N (user order), then "+N"
     m.dataset.id = p.id;
     m.append(el('i', 'dot'), el('b', null, '--'));
     miniBox.append(m);
@@ -98,8 +122,8 @@ function build(list) {
     const sec = el('section', 'prov');
     sec.dataset.id = p.id;
     const head = el('header');
-    head.append(el('i', 'dot'), el('span', 'name', p.name), el('span', 'plan'), el('span', 'err'));
-    sec.append(head);
+    head.append(el('i', 'dot'), el('span', 'name', p.name), el('span', 'plan'));
+    sec.append(head, el('div', 'err')); // status line under the name, never squeezing it
     if (p.llm) {
       const big = el('div', 'bigtok');
       big.append(el('b', 'today', '0'), el('span', null, ' tokens today'));
@@ -107,7 +131,7 @@ function build(list) {
       sub.append(document.createTextNode('Total '), el('b', 'total', '0'), document.createTextNode('  /  in '), el('b', 'tin', '0'), document.createTextNode(' / out '), el('b', 'tout', '0'));
       sec.append(big, sub);
       fullBox.append(sec);
-      continue;
+      return;
     }
     for (const w of p.windows && p.windows.length ? p.windows : [{ label: '' }]) {
       const row = el('div', 'row');
@@ -119,10 +143,15 @@ function build(list) {
     }
     if (p.tokens) {
       const t = el('div', 'tok', 'Today ');
-      t.append(el('b', 'today', '--'), document.createTextNode(' tok'));
+      t.append(el('b', 'today', '--'), document.createTextNode(' processed \u00b7 '), el('b', 'new', '--'), document.createTextNode(' new'));
       sec.append(t);
     }
     fullBox.append(sec);
+  });
+  if (list.length > maxVisible) {
+    const more = el('div', 'm more', `+${list.length - maxVisible}`);
+    more.title = `${list.length - maxVisible} more - hover to see all`;
+    miniBox.append(more);
   }
 }
 
@@ -137,7 +166,8 @@ function layout(n) {
   const cols = Math.min(n, 3);
   const rows = Math.ceil(n / 3);
   r.setProperty('--cols', String(cols));
-  r.setProperty('--cw', Math.max(130, 44 + n * 74) + 'px');
+  const shown = Math.min(n, maxVisible) + (n > maxVisible ? 0.6 : 0);
+  r.setProperty('--cw', Math.max(130, 44 + shown * 74) + 'px');
   r.setProperty('--ew', 36 + cols * 205 + (cols - 1) * 18 + 'px');
   r.setProperty('--eh', 32 + rows * 148 + (rows - 1) * 16 + 'px');
 }
@@ -154,23 +184,31 @@ function updateProvider(p) {
   mini.classList.toggle('off', !ok);
   mini.classList.toggle('stale', p.status === 'stale');
   const st = statusText(p);
-  sec.querySelector('.err').textContent = st;
-  sec.querySelector('.err').title = st;
+  const errEl = sec.querySelector('.err');
+  errEl.textContent = st;
+  errEl.title = st;
+  errEl.classList.toggle('lvl-crit', p.status === 'current' && worstPct(p) >= critPct);
   mini.title = `${p.name}${st ? ` - ${st}` : ''}`;
+  summaries[p.id] = summaryOf(p, st);
   sec.querySelector('.plan').textContent = ok && p.plan ? p.plan : '';
   if (p.llm) {
     const c = p.counters || {};
-    const tilde = c.est ? '~' : '';
-    sec.querySelector('.today').textContent = tilde + fmtTok(c.today || 0);
-    sec.querySelector('.total').textContent = tilde + fmtTok(c.total || 0);
+    sec.querySelector('.today').textContent = (c.todayEst ? '~' : '') + fmtTok(c.today || 0);
+    sec.querySelector('.total').textContent = (c.totalEst ? '~' : '') + fmtTok(c.total || 0);
     sec.querySelector('.tin').textContent = fmtTok(c.totalIn || 0);
     sec.querySelector('.tout').textContent = fmtTok(c.totalOut || 0);
-    mini.querySelector('b').textContent = fmtTok(c.today || 0) + ' tok';
+    mini.querySelector('b').textContent = (c.todayEst ? '~' : '') + fmtTok(c.today || 0) + ' tok';
     setLvl(mini, '');
     return;
   }
-  const today = sec.querySelector('.today');
-  if (today) today.textContent = fmtTok(p.tokens ? p.tokens.today : null);
+  const tok = sec.querySelector('.tok');
+  if (tok && p.tokens) {
+    const t = p.tokens;
+    tok.querySelector('.today').textContent = fmtTok(t.today);
+    tok.querySelector('.new').textContent = fmtTok(t.todayNew);
+    tok.title = `Today: ${fmtTok(t.today)} processed, ${fmtTok(t.todayNew)} new (without prompt-cache reads)\n`
+      + `Last 7 days (rolling): ${fmtTok(t.week)} processed, ${fmtTok(t.weekNew)} new`;
+  }
 
   for (const row of sec.querySelectorAll('.row')) {
     const w = ok ? (p.windows || []).find((x) => x.label === row.dataset.label) : null;
@@ -203,21 +241,78 @@ function render() {
 
   // worst percentage across all shown windows drives the warn glow
   const worst = Math.max(0, ...list.filter(hasData).flatMap((p) => (p.windows || []).map((w) => (typeof w.pct === 'number' ? w.pct : 0))));
-  pill.classList.toggle('glow-warn', worst >= 80 && worst < 95);
-  pill.classList.toggle('glow-crit', worst >= 95);
+  pill.classList.toggle('glow-warn', worst >= warnPct && worst < critPct);
+  pill.classList.toggle('glow-crit', worst >= critPct);
+  for (const id of Object.keys(summaries)) if (!list.some((p) => p.id === id)) delete summaries[id];
   applyOrbit();
+  fit();
+}
+
+// ---------- size (W8) ----------
+// The open panel is laid out at its final width even while hidden, so its real height can be measured.
+// The window is asked for exactly that (plus the shadow); if the screen is too small, the panel scrolls.
+const TOP = 6;
+const SHADOW = 34;
+let asked = '';
+let maxPanel = Infinity;
+async function fit() {
+  const cs = getComputedStyle(pill);
+  const ew = parseFloat(cs.getPropertyValue('--ew')) || 250;
+  const cw = parseFloat(cs.getPropertyValue('--cw')) || 170;
+  const need = state && state.providers && state.providers.length ? fullBox.scrollHeight : 76;
+  const want = { w: Math.ceil(Math.max(ew, cw) + SHADOW * 2), h: Math.ceil(TOP + need + SHADOW) };
+  const key = `${want.w}x${want.h}`;
+  if (key !== asked) {
+    asked = key;
+    const got = await window.island.resize(want.w, want.h);
+    maxPanel = Math.max(80, got.height - TOP - SHADOW);
+  }
+  pill.style.setProperty('--eh', Math.min(need, maxPanel) + 'px');
+  pill.style.setProperty('--eh-max', maxPanel + 'px');
+  pill.classList.toggle('scrolls', need > maxPanel);
+}
+
+// ---------- accessible summary ----------
+const summaries = {};
+let inUseText = '';
+function summaryOf(p, st) {
+  if (p.llm) return `${p.name}: ${fmtTok((p.counters || {}).today || 0)} tokens today`;
+  const ws = (p.windows || []).filter((w) => typeof w.pct === 'number').map((w) => `${w.label} ${Math.round(w.pct)}%`);
+  return `${p.name}: ${ws.length ? ws.join(', ') : 'no data'}${st ? ` (${st.replace(/^[\u25a0\u25b2] /, '')})` : ''}`;
+}
+function applyLabel() {
+  const parts = Object.values(summaries);
+  pill.setAttribute('aria-label', ['LimitLight usage', ...parts, inUseText].filter(Boolean).join('. '));
 }
 
 // ---------- orbit animation ----------
+// One light runs round the border with a trail made of every active AI's colour, in pill order:
+// the first AI right behind the white head, then the 2nd, 3rd, ... The trail grows with the count.
+function orbitStops(colors) {
+  const head = 355;
+  const start = 360 - Math.min(70 + 45 * colors.length, 300);
+  const step = (head - start) / colors.length;
+  const trail = colors
+    .slice()
+    .reverse() // gradient runs tail -> head, so the last AI comes first
+    .map((c, i) => `${c} ${Math.round(start + step * (i + 1))}deg`);
+  return ['transparent 0deg', `transparent ${start}deg`, ...trail, '#fff 360deg'].join(', ');
+}
+
+let orbitKey = '';
 function applyOrbit() {
   const list = (state && state.providers) || [];
   const on = list.filter((p) => activeIds.includes(p.id));
   const orbiting = orbitOn && on.length > 0;
   pill.classList.toggle('orbiting', orbiting);
-  if (orbiting) {
-    pill.style.setProperty('--o1', on[0].color);
-    pill.style.setProperty('--o2', (on[1] || on[0]).color);
+  const key = on.map((p) => p.color).join(',');
+  if (orbiting && key !== orbitKey) {
+    pill.style.setProperty('--orbit-stops', orbitStops(on.map((p) => p.color)));
+    pill.style.setProperty('--o1', on[0].color); // static rim under reduced motion
   }
+  orbitKey = orbiting ? key : '';
+  inUseText = on.length ? `In use: ${on.map((p) => p.name).join(', ')}` : '';
+  applyLabel();
 }
 
 // ---------- hover / pin ----------
@@ -253,9 +348,33 @@ window.island.onActive((a) => {
   activeIds = a || [];
   applyOrbit();
 });
-window.island.onTogglePin(() => {
+// Ctrl+Alt+I pins with the keyboard: the pill takes focus (screen readers read the summary) and
+// Escape, the shortcut again, or clicking elsewhere hands focus back.
+let keyboardPinned = false;
+function releaseKeyboard() {
+  if (!keyboardPinned) return;
+  keyboardPinned = false;
+  pill.removeAttribute('tabindex');
+  window.island.setKeyboard(false);
+  if (!hover) window.island.setInteractive(false);
+}
+window.island.onTogglePin((how) => {
   pinned = !pinned;
   applyExpanded();
+  if (pinned && how.keyboard) {
+    keyboardPinned = true;
+    window.island.setInteractive(true);
+    window.island.setKeyboard(true);
+    pill.tabIndex = 0;
+    setTimeout(() => pill.focus(), 60);
+  } else if (!pinned) releaseKeyboard();
 });
+pill.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !pinned) return;
+  pinned = false;
+  applyExpanded();
+  releaseKeyboard();
+});
+window.addEventListener('blur', releaseKeyboard); // stays pinned open, gives focus back
 
 setInterval(render, 30000); // keep reset countdowns fresh

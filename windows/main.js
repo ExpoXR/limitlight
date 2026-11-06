@@ -1,16 +1,20 @@
-const { app, BrowserWindow, Tray, Menu, screen, globalShortcut, ipcMain, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, screen, globalShortcut, ipcMain, nativeImage, shell, powerMonitor } = require('electron');
 const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
 const settings = require('./src/settings');
 const secrets = require('./src/secrets');
 const { PROVIDERS, byId } = require('./src/providers');
 const { lastLocalActivity, RECENT_MS } = require('./src/activity');
 const llm = require('./src/llm');
-const { claudeTokens, codexTokens } = require('./src/tokens');
+const { claudeTokens, codexTokens, startOfToday } = require('./src/tokens');
 const accounts = require('./src/accounts');
-const { log, logPath } = require('./src/log');
+const { log, logPath, redact, clear: logClear } = require('./src/log');
 const backoff = require('./src/backoff');
 const { migrateLegacy } = require('./src/migrate');
 const ps = require('./src/provider-state');
+const { createPoller } = require('./src/poller');
+const { v, check, onlyFrom, allowedExternal, SETTINGS_PATCH, PROVIDER_PATCH, LLM_NEW, LLM_PATCH } = require('./src/ipc');
 
 const W = 720;
 const H = 380;
@@ -40,13 +44,25 @@ function displayLabel(d, i) {
   return `Display ${i + 1} (${d.size.width}x${d.size.height})${primary}`;
 }
 
+// The pill asks for the size its content needs (island-resize); the window is capped to the chosen
+// display's work area (never under a top or side taskbar) and centred at its top edge.
+let islandSize = { width: W, height: H };
 function place() {
-  if (!win) return;
-  const b = targetDisplay().bounds;
-  const r = { x: Math.round(b.x + (b.width - W) / 2), y: b.y, width: W, height: H };
-  win.setBounds(r);
+  if (!win || win.isDestroyed()) return null;
+  const wa = targetDisplay().workArea;
+  const width = Math.min(islandSize.width, wa.width);
+  const height = Math.min(islandSize.height, wa.height);
+  const r = { x: Math.round(wa.x + (wa.width - width) / 2), y: wa.y, width, height };
+  const apply = () => {
+    if (!win || win.isDestroyed()) return;
+    win.setResizable(true); // some platforms ignore setBounds sizes on non-resizable windows
+    win.setBounds(r);
+    win.setResizable(false);
+  };
+  apply();
   // Windows quirk: moving between different-DPI displays can resize; apply twice
-  setTimeout(() => win && !win.isDestroyed() && win.setBounds(r), 60);
+  setTimeout(apply, 60);
+  return r;
 }
 
 // ---------- windows ----------
@@ -64,12 +80,12 @@ function createIsland() {
     alwaysOnTop: true,
     show: false,
     backgroundColor: '#00000000',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload-island.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true);
   win.setIgnoreMouseEvents(true, { forward: true });
-  win.webContents.on('console-message', (e) => log('[limitlight console]', e.level, e.message, `${path.basename(e.sourceId || '')}:${e.lineNumber}`));
+  win.webContents.on('console-message', (e) => log.debug('[limitlight console]', e.level, e.message, `${path.basename(e.sourceId || '')}:${e.lineNumber}`));
   win.webContents.on('did-fail-load', (_e, code, desc) => log('[limitlight] did-fail-load', code, desc));
   win.webContents.on('render-process-gone', (_e, d) => log('[limitlight] render-process-gone', d));
   win.webContents.on('preload-error', (_e, p, err) => log('[limitlight] preload-error', p, String(err)));
@@ -83,21 +99,36 @@ function createIsland() {
 
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) return settingsWin.focus();
+  const light = settings.load().theme === 'light';
   settingsWin = new BrowserWindow({
-    width: 760,
-    height: 580,
-    resizable: false,
+    width: 940,
+    height: 680,
+    minWidth: 760,
+    minHeight: 560,
+    resizable: true,
     minimizable: false,
-    maximizable: false,
+    maximizable: true,
     autoHideMenuBar: true,
     title: 'LimitLight - Settings',
-    backgroundColor: '#111114',
+    backgroundColor: light ? '#e5e5ef' : '#121320', // --ex-page of the limitlight palette: no white flash
     icon: ICON,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload-settings.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   settingsWin.setMenu(null);
+  settingsWin.webContents.on('console-message', (e) => {
+    if (e.level === 'warning' || e.level === 'error') log.warn('[settings console]', e.level, e.message, `${path.basename(e.sourceId || '')}:${e.lineNumber}`);
+  });
+  settingsWin.webContents.on('render-process-gone', (_e, d) => log.error('[settings] render-process-gone', d));
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'));
-  settingsWin.on('closed', () => (settingsWin = null));
+  settingsWin.on('closed', () => {
+    settingsWin = null;
+    // Closed during first-run setup: continue later from the tray, don't pop up at every start.
+    const s = settings.load();
+    if (!s.firstRunDone && !s.onboarding.dismissedAt) {
+      settings.save({ onboarding: { ...s.onboarding, dismissedAt: Date.now() } });
+      buildTray();
+    }
+  });
 }
 
 // ---------- tray ----------
@@ -107,6 +138,8 @@ function buildTray() {
     tray.setToolTip('LimitLight');
     tray.on('click', () => tray.popUpContextMenu());
   }
+  const at = lastRefreshAt && new Date(lastRefreshAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  tray.setToolTip(busy.size ? 'LimitLight - refreshing...' : at ? `LimitLight - updated ${at}` : 'LimitLight');
   const s = settings.load();
   const cur = targetDisplay();
   const displays = screen.getAllDisplays().map((d, i) => ({
@@ -117,10 +150,11 @@ function buildTray() {
   }));
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Refresh now', click: refreshAll },
-      { label: 'Pin open / close', accelerator: 'Ctrl+Alt+I', click: () => win && win.webContents.send('toggle-pin') },
+      busy.size ? { label: 'Refreshing...', enabled: false } : { label: 'Refresh now', click: refreshAll },
+      { label: 'Pin open / close', accelerator: 'Ctrl+Alt+I', click: () => win && win.webContents.send('toggle-pin', { keyboard: false }) },
       { type: 'separator' },
       { label: 'Display', submenu: displays },
+      ...(s.firstRunDone ? [] : [{ label: 'Continue setup...', click: openSettings }]),
       { label: 'Settings...', click: openSettings },
       {
         label: 'Start with Windows',
@@ -162,8 +196,12 @@ function mockState() {
       { label: '5h', pct: nums[i] ?? 40, resetsAt: Date.now() + 95 * 60000, session: true },
       { label: 'Week', pct: 30 + i * 20, resetsAt: Date.now() + 3 * 86400000 },
     ],
-    tokens: i < 2 ? { today: 1200000, week: 8400000 } : null,
+    tokens: i < 2 ? { today: 1200000, todayNew: 24000, week: 8400000, weekNew: 310000 } : null,
   }));
+  // more than the six providers: add fake local LLMs (layout tests with 10+ entries)
+  for (let i = PROVIDERS.length; i < n; i++) {
+    providers.push({ id: `llm:mock${i}`, name: `Local LLM ${i - PROVIDERS.length + 1} with a long name`, color: '#22d3ee', llm: true, status: 'current', windows: [], plan: 'LLM', counters: { today: 12345 * i, total: 987654 * i, totalIn: 1000, totalOut: 2000 } });
+  }
   // LIMITLIGHT_MOCK_STATES=1: third provider stale (offline 12m ago), fourth error, fifth loading
   if (process.env.LIMITLIGHT_MOCK_STATES) {
     if (providers[2]) Object.assign(providers[2], { status: 'stale', dataAt: Date.now() - 12 * 60000, error: { code: 'offline', message: 'Offline' } });
@@ -192,13 +230,20 @@ function llmEntries() {
   });
 }
 
+// User's pill order (Settings > Appearance); anything not listed keeps its default place after.
+function ordered(list) {
+  const order = settings.load().order;
+  const rank = (id) => (order.includes(id) ? order.indexOf(id) : order.length + list.findIndex((x) => x.id === id));
+  return [...list].sort((a, b) => rank(a.id) - rank(b.id));
+}
+
 function buildState() {
   const mk = mockState();
   if (mk) return mk;
   const shown = PROVIDERS.filter((p) => states[p.id] && states[p.id].status !== 'unlinked' && cfgOf(p).enabled !== false);
   const llms = llmEntries();
   return {
-    providers: [...shown.map((p) => {
+    providers: ordered([...shown.map((p) => {
       const s = states[p.id];
       return {
         id: p.id,
@@ -211,7 +256,7 @@ function buildState() {
         windows: s.data ? s.data.windows : [],
         tokens: p.tokens ? tokensState[p.id] || null : null,
       };
-    }), ...llms],
+    }), ...llms]),
     active: activeIds(shown, llms),
     updatedAt: Date.now(),
   };
@@ -221,12 +266,14 @@ let lastActiveKey = '';
 function push() {
   const st = buildState();
   lastActiveKey = st.active.join(',');
-  log('push', st.providers.map((p) => ({ id: p.id, s: p.status, err: p.error && p.error.code, w: (p.windows || []).map((w) => Math.round(w.pct ?? -1)) })));
+  log.debug('push', st.providers.map((p) => ({ id: p.id, s: p.status, err: p.error && p.error.code, w: (p.windows || []).map((w) => Math.round(w.pct ?? -1)) })));
   if (win && !win.isDestroyed()) win.webContents.send('usage', st);
 }
 
+let tokensDay = 0;
 // cheap: only tells the pill which providers are in use right now
 function activityTick() {
+  if (startOfToday(Date.now()) !== tokensDay) pollTokens(); // local midnight passed: "today" starts over
   const st = buildState();
   const key = st.active.join(',');
   if (key === lastActiveKey) return;
@@ -242,78 +289,216 @@ function trackRise(id, r) {
   if (w && prev && typeof w.pct === 'number' && typeof prev.pct === 'number' && w.pct > prev.pct) lastRise[id] = Date.now();
 }
 
-async function pollProvider(p) {
+// One poll: link detection, then data unless a rate-limit backoff is still running.
+async function pollOnce(p, signal) {
+  const linked = !!(await p.isLinked());
+  if (!linked) return { linked };
+  // 5s slack: a timer due exactly at backoff expiry may fire a moment early.
+  if (backoff.remaining(p.id) > 5000) return { linked, skipped: true };
+  return { linked, r: await p.fetch({ signal }), now: Date.now() };
+}
+
+// Applied only for the newest poll of this provider (the poller drops superseded ones).
+function apply(p, { linked, skipped, r, now }) {
+  if (!linked) {
+    backoff.reset(p.id);
+    states[p.id] = ps.unlink();
+    return push();
+  }
+  states[p.id] = ps.linked(states[p.id]);
+  if (skipped) return push(); // stale/error status and retryAt stay as they are
+  if (r.ok) {
+    backoff.ok(p.id);
+    trackRise(p.id, r);
+    states[p.id] = ps.succeeded(states[p.id], r, now);
+  } else {
+    const { retryAfterMs, ...error } = r.error;
+    if (error.code === 'rate_limited') error.retryAt = now + backoff.fail(p.id, retryAfterMs);
+    states[p.id] = ps.failed(states[p.id], error, now);
+  }
+  saveCacheSoon();
+  push();
+}
+
+// Last good data and backoff, kept across restarts (provider-cache.json): a restart shows the saved
+// numbers at once and waits out the interval instead of hitting a rate-limited endpoint again.
+const cacheFile = () => path.join(require('./src/paths').userData(), 'provider-cache.json');
+let cacheTimer = null;
+function saveCache() {
+  clearTimeout(cacheTimer);
+  cacheTimer = null;
+  const providers = {};
+  for (const [id, s] of Object.entries(states)) if (s.data) providers[id] = { data: s.data, dataAt: s.dataAt, fetchedAt: s.fetchedAt };
   try {
-    const linked = !!(await p.isLinked());
-    if (!linked) {
-      backoff.ok(p.id);
-      states[p.id] = ps.unlink();
-      return push();
-    }
-    states[p.id] = ps.linked(states[p.id]);
-    // rate-limited recently: don't touch the network again until the backoff expires
-    // (the state keeps its stale/error status and retryAt, so the pill keeps showing it).
-    // 5s slack: the poll timer ticks every 60s and the 429 arrived a moment after its tick, so a strict
-    // "> 0" would skip the tick that lands right at expiry and double every wait.
-    if (backoff.remaining(p.id) > 5000) return push();
-    const r = await p.fetch();
-    const now = Date.now();
-    if (r.ok) {
-      backoff.ok(p.id);
-      trackRise(p.id, r);
-      states[p.id] = ps.succeeded(states[p.id], r, now);
-    } else {
-      const { retryAfterMs, ...error } = r.error;
-      if (error.code === 'rate_limited') error.retryAt = now + backoff.fail(p.id, retryAfterMs);
-      states[p.id] = ps.failed(states[p.id], error, now);
-    }
-    push();
+    require('./src/storage').write(cacheFile(), { schemaVersion: 1, providers, backoff: backoff.snapshot() });
   } catch (e) {
-    log('[poll] failed', p.id, String(e && e.message));
+    log.warn('[cache] save failed', e.code || e.message);
+  }
+}
+const saveCacheSoon = () => cacheTimer || (cacheTimer = setTimeout(saveCache, 2000));
+function loadCache() {
+  const c = require('./src/storage').read(cacheFile(), {}).value || {};
+  backoff.restore(c.backoff);
+  for (const [id, saved] of Object.entries(c.providers || {})) if (byId[id]) states[id] = ps.restored(saved);
+  return c.providers || {};
+}
+
+const pollers = {};
+const busy = new Set();
+let lastRefreshAt = null;
+
+function setBusy(id, b) {
+  const was = busy.size > 0;
+  if (b) busy.add(id);
+  else busy.delete(id);
+  if (!b && !busy.size) lastRefreshAt = Date.now();
+  if (was !== busy.size > 0) buildTray();
+}
+
+function startPollers(cached = {}) {
+  const now = Date.now();
+  for (const p of PROVIDERS) {
+    pollers[p.id] = createPoller({
+      fetch: (signal) => pollOnce(p, signal),
+      commit: (res) => apply(p, res),
+      // each provider has a floor so network APIs are not hammered
+      // and slows down for a while after rate limits (backoff.floor)
+      interval: () => Math.max(Math.max(settings.load().refreshSec, p.minSec) * 1000, backoff.floor(p.id)),
+      wait: () => backoff.remaining(p.id),
+      onBusy: (b) => setBusy(p.id, b),
+      onError: (e) => log.warn('[poll] failed', p.id, String(e && e.message)),
+    });
+    // first poll: right away, unless the last run fetched recently or a backoff is still running
+    const last = cached[p.id] && cached[p.id].fetchedAt;
+    const interval = Math.max(Math.max(settings.load().refreshSec, p.minSec) * 1000, backoff.floor(p.id));
+    pollers[p.id].start(Math.max(0, last ? last + interval - now : 0, backoff.remaining(p.id)));
   }
 }
 
 async function pollTokens() {
   try {
-    tokensState.claude = await claudeTokens();
+    tokensDay = startOfToday(Date.now());
+    tokensState.claude = claudeTokens();
     tokensState.codex = codexTokens();
     push();
   } catch (e) {
-    log('[tokens]', String(e && e.message));
+    log.warn('[tokens]', String(e && e.message));
   }
 }
 
+// Refresh now / Re-check: every provider once (clicks during a refresh collapse), plus local tokens.
 function refreshAll() {
-  PROVIDERS.forEach(pollProvider);
   pollTokens();
+  return Promise.all(PROVIDERS.map((p) => pollers[p.id] && pollers[p.id].refresh()));
 }
 
-let timers = [];
-function schedule() {
-  timers.forEach(clearInterval);
-  const sec = settings.load().refreshSec;
-  // each provider has a floor so network APIs are not hammered
-  timers = PROVIDERS.map((p) => setInterval(() => pollProvider(p), Math.max(sec, p.minSec) * 1000));
+// A new or removed key may be a different account: drop the request in flight and the old numbers.
+async function relink(p) {
+  pollers[p.id].abort();
+  backoff.reset(p.id);
+  states[p.id] = ps.unlink();
+  push();
+  await pollers[p.id].refresh();
 }
 
 function appearance() {
   const s = settings.load();
-  return { ...s.glass, orbit: s.orbit };
+  return { ...s.glass, orbit: s.orbit, radius: s.radius, warnPct: s.warnPct, critPct: s.critPct, maxVisible: s.maxVisible };
 }
 function pushAppearance() {
   if (win && !win.isDestroyed()) win.webContents.send('appearance', appearance());
 }
 
 // ---------- ipc ----------
-ipcMain.on('interactive', (_e, v) => {
+// Each channel belongs to one window. Calls from anywhere else are refused (W9); payloads are checked.
+const fromIsland = onlyFrom(() => win);
+const fromSettings = onlyFrom(() => settingsWin);
+function handle(from, ch, fn) {
+  ipcMain.handle(ch, (e, ...a) => {
+    try {
+      from(e);
+    } catch (err) {
+      log.warn('[ipc] refused', ch);
+      throw err;
+    }
+    return fn(e, ...a);
+  });
+}
+function listen(from, ch, fn) {
+  ipcMain.on(ch, (e, ...a) => {
+    try {
+      from(e);
+    } catch {
+      log.warn('[ipc] refused', ch);
+      e.returnValue = null;
+      return;
+    }
+    fn(e, ...a);
+  });
+}
+const providerId = (id) => check((x) => typeof x === 'string' && Object.prototype.hasOwnProperty.call(byId, x), id, 'provider');
+const llmId = (id) => check((x) => typeof x === 'string' && llmList().some((l) => l.id === x), id, 'LLM');
+
+// --- pill window
+listen(fromIsland, 'interactive', (_e, on) => {
   if (!win || win.isDestroyed()) return;
-  if (v) win.setIgnoreMouseEvents(false);
+  if (on) win.setIgnoreMouseEvents(false);
   else win.setIgnoreMouseEvents(true, { forward: true });
 });
-ipcMain.on('refresh', refreshAll);
-ipcMain.handle('get-log-path', logPath);
-ipcMain.handle('get-appearance', appearance);
-ipcMain.handle('get-settings', () => {
+handle(fromIsland, 'island-resize', (_e, size) => {
+  check(v.shape({ width: v.num(1, 20000), height: v.num(1, 20000) }), size, 'size');
+  islandSize = { width: Math.round(Math.max(200, size.width)), height: Math.round(Math.max(60, size.height)) };
+  const r = place();
+  return r ? { width: r.width, height: r.height } : islandSize;
+});
+listen(fromIsland, 'island-keyboard', (_e, on) => {
+  if (!win || win.isDestroyed()) return;
+  win.setFocusable(!!on);
+  if (on) win.focus();
+});
+handle(fromIsland, 'get-appearance', appearance);
+
+// --- settings window
+handle(fromSettings, 'open-log-folder', () => shell.openPath(path.dirname(logPath())));
+// Support summary: versions, displays, status codes. Never secrets, request bodies, paths or hosts.
+handle(fromSettings, 'get-diagnostics', () => {
+  const now = Date.now();
+  const mins = (t) => (t ? Math.round((now - t) / 60000) : null);
+  const s = settings.load();
+  const d = {
+    app: 'LimitLight',
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    os: `${os.platform()} ${os.release()} ${os.arch()}`,
+    packaged: app.isPackaged,
+    refreshSec: s.refreshSec,
+    settingsRecovered: settings.wasRecovered(),
+    displays: screen.getAllDisplays().map((x) => ({ bounds: x.bounds, workArea: x.workArea, scale: x.scaleFactor, selected: x.id === targetDisplay().id })),
+    providers: PROVIDERS.map((p) => {
+      const st = states[p.id] || ps.initial();
+      return {
+        id: p.id,
+        status: st.status,
+        error: st.error ? st.error.code : null,
+        dataAgeMin: mins(st.dataAt),
+        retryAt: st.error && st.error.retryAt ? new Date(st.error.retryAt).toISOString() : null,
+        calmFloorSec: Math.round(backoff.floor(p.id) / 1000),
+        enabled: cfgOf(p).enabled !== false,
+      };
+    }),
+    llms: s.llms.map((l) => {
+      let upstream = 'invalid';
+      try {
+        const u = new URL(l.baseUrl);
+        upstream = `${u.protocol}//${/^(localhost|127\.|\[::1\])/.test(u.host) ? 'local' : 'remote'}`;
+      } catch {}
+      return { port: l.port, enabled: l.enabled, upstream, error: llm.status(l.id).error || null };
+    }),
+    generatedAt: new Date(now).toISOString(),
+  };
+  return redact(JSON.stringify(d, null, 2));
+});
+handle(fromSettings, 'get-settings', () => {
   const all = screen.getAllDisplays();
   const cur = targetDisplay();
   return {
@@ -322,29 +507,42 @@ ipcMain.handle('get-settings', () => {
     selected: cur.id,
     version: app.getVersion(),
     defaults: settings.defaults,
+    recovered: settings.wasRecovered(),
   };
 });
-ipcMain.handle('update-settings', (_e, patch) => {
+handle(fromSettings, 'update-settings', (_e, patch) => {
+  check(SETTINGS_PATCH, patch, 'settings change');
   const allowed = {};
   if (patch.glass) allowed.glass = { ...settings.load().glass, ...patch.glass };
   if (patch.refreshSec !== undefined) allowed.refreshSec = patch.refreshSec;
   if (patch.orbit !== undefined) allowed.orbit = !!patch.orbit;
+  if (patch.radius !== undefined) allowed.radius = Number(patch.radius);
+  if (patch.llmIdleSec !== undefined) allowed.llmIdleSec = Number(patch.llmIdleSec);
+  if (patch.theme !== undefined) allowed.theme = patch.theme;
+  if (patch.warnPct !== undefined) allowed.warnPct = Number(patch.warnPct);
+  if (patch.critPct !== undefined) allowed.critPct = Number(patch.critPct);
+  if (patch.maxVisible !== undefined) allowed.maxVisible = Number(patch.maxVisible);
+  if (Array.isArray(patch.order)) allowed.order = patch.order;
+  if (patch.onboardingStep !== undefined) allowed.onboarding = { ...settings.load().onboarding, step: Number(patch.onboardingStep) };
   const s = settings.save(allowed);
-  if (allowed.glass || allowed.orbit !== undefined) pushAppearance();
-  if (allowed.refreshSec !== undefined) schedule();
+  if (allowed.glass || ['orbit', 'radius', 'warnPct', 'critPct', 'maxVisible'].some((k) => allowed[k] !== undefined)) pushAppearance();
+  if (allowed.order) push();
+  if (allowed.refreshSec !== undefined) Object.values(pollers).forEach((x) => x.reschedule());
+  if (allowed.llmIdleSec !== undefined) llmApply();
   return s;
 });
-ipcMain.handle('reset-glass', () => {
-  const s = settings.save({ glass: settings.defaults.glass });
+handle(fromSettings, 'reset-glass', () => {
+  const s = settings.save({ glass: settings.defaults.glass, radius: settings.defaults.radius });
   pushAppearance();
   return s.glass;
 });
-ipcMain.handle('set-display', (_e, id) => setDisplay(id));
-ipcMain.handle('set-autostart', (_e, v) => setAutostart(v));
-ipcMain.handle('get-accounts', () => accounts.statusAll(states, settings.load().providers));
-ipcMain.handle('connect-account', (_e, id) => accounts.connect(id));
-ipcMain.handle('update-provider', (_e, id, patch) => {
-  if (!byId[id]) return null;
+handle(fromSettings, 'set-display', (_e, id) => setDisplay(check((x) => screen.getAllDisplays().some((d) => d.id === x), id, 'display')));
+handle(fromSettings, 'set-autostart', (_e, on) => setAutostart(check(v.bool, on, 'switch')));
+handle(fromSettings, 'get-accounts', () => accounts.statusAll(states, settings.load().providers, tokensState));
+handle(fromSettings, 'connect-account', (_e, id) => accounts.connect(providerId(id)));
+handle(fromSettings, 'update-provider', (_e, id, patch) => {
+  providerId(id);
+  check(PROVIDER_PATCH, patch, 'account change');
   const cur = settings.load().providers[id] || {};
   const next = { ...cur };
   if (patch.color) next.color = patch.color;
@@ -353,88 +551,179 @@ ipcMain.handle('update-provider', (_e, id, patch) => {
   push();
   return true;
 });
-ipcMain.handle('set-secret', async (_e, id, value) => {
-  const p = byId[id];
+handle(fromSettings, 'set-secret', async (_e, id, value) => {
+  const p = byId[providerId(id)];
+  check(v.str(4096), value, 'key');
   if (!p || !(p.kind === 'token' || p.kind === 'apikey') || !value || !String(value).trim()) return { ok: false, error: 'Empty value' };
   try {
     secrets.set(id, value);
   } catch (e) {
     return { ok: false, error: e.message };
   }
-  states[id] = ps.unlink(); // a new key may be a different account: never show the old one's numbers
-  await pollProvider(p);
+  await relink(p);
   return { ok: true };
 });
-ipcMain.handle('clear-secret', async (_e, id) => {
-  const p = byId[id];
+handle(fromSettings, 'clear-secret', async (_e, id) => {
+  const p = byId[providerId(id)];
   if (!p) return false;
   secrets.del(id);
-  states[id] = ps.unlink();
-  await pollProvider(p);
+  await relink(p);
   return true;
 });
 const llmList = () => settings.load().llms;
-const llmView = (l) => ({ ...l, ...llm.status(l.id), stats: llm.stats(l.id) });
+const tokenKey = (id) => `llm-token:${id}`;
+const llmView = (l) => ({ ...l, ...llm.status(l.id), stats: llm.stats(l.id), token: l.requireToken ? secrets.get(tokenKey(l.id)) : null });
 function llmApply() {
-  llm.sync(llmList());
+  llm.limits.idleMs = settings.load().llmIdleSec * 1000;
+  llm.sync(llmList().map((l) => ({ ...l, token: l.requireToken ? secrets.get(tokenKey(l.id)) : null })));
   push();
 }
-ipcMain.handle('get-llms', () => llmList().map(llmView));
-ipcMain.handle('llm-add', async (_e, { name, baseUrl }) => {
-  const url = String(baseUrl || '').trim();
-  if (!/^https?:\/\/[^\s/]+/i.test(url)) return { ok: false, error: 'Enter a full address, e.g. http://localhost:11434' };
+const REMOTE_WARNING = 'This server is not on this PC: your requests (and any API key your app sends) travel over the network to it.';
+handle(fromSettings, 'get-llms', () => llmList().map(llmView));
+handle(fromSettings, 'llm-add', async (_e, body) => {
+  const { name, baseUrl } = check(LLM_NEW, body, 'LLM');
   const list = llmList();
   const taken = new Set(list.map((l) => l.port));
   const port = await llm.freePort(8801, taken);
   if (!port) return { ok: false, error: 'No free port' };
+  const v = llm.validateTarget(baseUrl, [...taken, port]);
+  if (!v.ok) return v;
   const l = {
-    id: 'llm:' + Math.random().toString(36).slice(2, 8),
+    id: 'llm:' + crypto.randomUUID(),
     name: String(name || '').trim().slice(0, 40) || 'My LLM',
-    baseUrl: url.replace(/\/+$/, ''),
+    baseUrl: v.baseUrl,
     port,
     color: ['#fbbf24', '#fb7185', '#34d399', '#818cf8', '#22d3ee'][list.length % 5],
     enabled: true,
+    requireToken: false,
   };
   settings.save({ llms: [...list, l] });
   llmApply();
-  return { ok: true };
+  return { ok: true, warning: v.remote ? REMOTE_WARNING : null };
 });
-ipcMain.handle('llm-update', (_e, id, patch) => {
+handle(fromSettings, 'llm-update', (_e, id, patch) => {
+  llmId(id);
+  check(LLM_PATCH, patch, 'LLM change');
+  let result = { ok: true };
   const list = llmList().map((l) => {
     if (l.id !== id) return l;
     const n = { ...l };
     if (typeof patch.name === 'string') n.name = patch.name.trim().slice(0, 40) || l.name;
-    if (typeof patch.baseUrl === 'string' && /^https?:\/\/[^\s/]+/i.test(patch.baseUrl.trim())) n.baseUrl = patch.baseUrl.trim().replace(/\/+$/, '');
+    if (typeof patch.baseUrl === 'string') {
+      const v = llm.validateTarget(patch.baseUrl, llmList().map((x) => x.port));
+      if (v.ok) {
+        n.baseUrl = v.baseUrl;
+        if (v.remote) result.warning = REMOTE_WARNING;
+      } else result = v;
+    }
     if (typeof patch.color === 'string') n.color = patch.color;
     if (patch.enabled !== undefined) n.enabled = !!patch.enabled;
     return n;
   });
+  if (!result.ok) return result;
   settings.save({ llms: list });
   llmApply();
-  return true;
+  return result;
 });
-ipcMain.handle('llm-remove', (_e, id) => {
-  settings.save({ llms: llmList().filter((l) => l.id !== id) });
-  llm.forget(id);
+// Access token for this LLM's local address: lets browser apps in, and keeps other local programs out.
+handle(fromSettings, 'llm-token', (_e, id, on) => {
+  llmId(id);
+  check(v.bool, on, 'switch');
+  const l = llmList().find((x) => x.id === id);
+  if (!l) return { ok: false, error: 'Unknown LLM' };
+  try {
+    if (on) secrets.set(tokenKey(id), crypto.randomBytes(24).toString('base64url'));
+    else secrets.del(tokenKey(id));
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+  settings.save({ llms: llmList().map((x) => (x.id === id ? { ...x, requireToken: !!on } : x)) });
   llmApply();
-  return true;
+  return { ok: true };
 });
-ipcMain.handle('llm-reset', (_e, id) => {
+// Remove with a 10 s undo window: the proxy stops at once, the counters go when the window closes.
+const removedLlms = new Map(); // id -> { config, timer }
+handle(fromSettings, 'llm-remove', (_e, id) => {
+  llmId(id);
+  const config = llmList().find((l) => l.id === id);
+  if (!config) return { ok: false };
+  settings.save({ llms: llmList().filter((l) => l.id !== id) });
+  llmApply();
+  const timer = setTimeout(() => {
+    removedLlms.delete(id);
+    llm.dropUsage(id);
+    secrets.del(tokenKey(id));
+  }, 10000);
+  removedLlms.set(id, { config, timer });
+  return { ok: true, undoMs: 10000 };
+});
+handle(fromSettings, 'llm-restore', (_e, id) => {
+  check((x) => typeof x === 'string' && removedLlms.has(x), id, 'LLM');
+  const r = removedLlms.get(id);
+  if (!r) return { ok: false };
+  clearTimeout(r.timer);
+  removedLlms.delete(id);
+  settings.save({ llms: [...llmList(), r.config] });
+  llmApply();
+  return { ok: true };
+});
+handle(fromSettings, 'llm-reset', (_e, id) => {
+  llmId(id);
   llm.reset(id);
   return true;
 });
-ipcMain.handle('open-external', (_e, url) => {
-  if (url === 'https://expoxr.com') shell.openExternal(url); // only our own site
+handle(fromSettings, 'llm-test', async (_e, id) => {
+  llmId(id);
+  const l = llmList().find((x) => x.id === id);
+  return l ? llm.testUpstream(l.baseUrl) : { ok: false, detail: 'Unknown LLM' };
+});
+handle(fromSettings, 'open-external', (_e, url) => {
+  if (allowedExternal(url)) shell.openExternal(url); // exact allowlist: only our own site
   return true;
 });
 // Re-detect logins and refresh; cached numbers stay visible (stale) if a provider fails.
-ipcMain.handle('recheck', () => Promise.all(PROVIDERS.map(pollProvider)));
-ipcMain.on('close-settings', () => {
-  settings.save({ firstRunDone: true });
+handle(fromSettings, 'recheck', () => refreshAll().then(() => undefined));
+listen(fromSettings, 'close-settings', () => {
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close();
 });
+// First-run setup is complete only when the user presses Finish.
+handle(fromSettings, 'finish-onboarding', () => {
+  settings.save({ firstRunDone: true, onboarding: { step: 0, dismissedAt: null } });
+  buildTray();
+  return true;
+});
+// Synchronous so settings.html can set its theme before the first paint (renderer/theme.js).
+listen(fromSettings, 'theme-sync', (e) => (e.returnValue = settings.load().theme));
+handle(fromSettings, 'clear-log', () => {
+  logClear();
+  log('log cleared from Settings');
+  return true;
+});
+// Refresh tab: effective interval and next poll per provider.
+handle(fromSettings, 'get-schedule', () =>
+  PROVIDERS.filter((p) => states[p.id] && states[p.id].status !== 'unlinked').map((p) => ({
+    id: p.id,
+    name: p.name,
+    enabled: cfgOf(p).enabled !== false,
+    minSec: p.minSec,
+    effectiveSec: Math.round(Math.max(Math.max(settings.load().refreshSec, p.minSec) * 1000, backoff.floor(p.id)) / 1000),
+    calm: backoff.floor(p.id) > 0,
+    retryAt: backoff.remaining(p.id) ? Date.now() + backoff.remaining(p.id) : null,
+    nextAt: pollers[p.id] ? pollers[p.id].nextAt() : null,
+    busy: pollers[p.id] ? pollers[p.id].busy() : false,
+  })));
 
 // ---------- lifecycle ----------
+// No window may navigate away from its local page or open new windows (W9).
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-navigate', (e, url) => {
+    e.preventDefault();
+    log.warn('[nav] blocked', url.slice(0, 80));
+  });
+  wc.on('will-redirect', (e) => e.preventDefault());
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.on('will-attach-webview', (e) => e.preventDefault());
+});
 app.on('second-instance', () => openSettings());
 app.on('window-all-closed', (e) => e.preventDefault()); // tray app: stay alive
 
@@ -448,10 +737,10 @@ app.whenReady().then(() => {
     clearTimeout(pt);
     pt = setTimeout(push, 400);
   });
-  llm.sync(s.llms);
+  llmApply();
   createIsland();
   buildTray();
-  if (!s.firstRunDone) openSettings();
+  if (!s.firstRunDone && !s.onboarding.dismissedAt) openSettings();
 
   const reflow = () => {
     place();
@@ -461,7 +750,36 @@ app.whenReady().then(() => {
   screen.on('display-removed', reflow);
   screen.on('display-metrics-changed', reflow);
 
-  globalShortcut.register('Control+Alt+I', () => win && win.webContents.send('toggle-pin'));
+  // keyboard: the pill may take focus while pinned, so screen readers and Escape work (W8)
+  globalShortcut.register('Control+Alt+I', () => win && win.webContents.send('toggle-pin', { keyboard: true }));
+
+  // Screenshots of every Settings tab (or every setup step) into a folder, then quit. For reviews/CI.
+  if (process.env.LIMITLIGHT_DEBUG_SETTINGS_SHOT) {
+    const dir = process.env.LIMITLIGHT_DEBUG_SETTINGS_SHOT;
+    require('fs').mkdirSync(dir, { recursive: true });
+    openSettings();
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    settingsWin.webContents.once('did-finish-load', async () => {
+      await wait(1500);
+      const js = (code) => settingsWin.webContents.executeJavaScript(code);
+      if (process.env.LIMITLIGHT_DEBUG_EVAL) log('[eval]', await js(process.env.LIMITLIGHT_DEBUG_EVAL));
+      const shot = async (name) => require('fs').writeFileSync(path.join(dir, name + '.png'), (await settingsWin.webContents.capturePage()).toPNG());
+      if (await js("document.getElementById('steps').hidden")) {
+        for (const t of ['display', 'appearance', 'accounts', 'llms', 'refresh', 'about']) {
+          await js(`document.getElementById('tab-${t}').click()`);
+          await wait(700);
+          await shot('settings-' + t);
+        }
+      } else {
+        for (let i = 1; i <= 5; i++) {
+          await shot('setup-' + i);
+          await js("document.getElementById('next').click()");
+          await wait(700);
+        }
+      }
+      app.quit();
+    });
+  }
 
   if (process.env.LIMITLIGHT_DEBUG_SHOT) {
     setTimeout(async () => {
@@ -475,14 +793,21 @@ app.whenReady().then(() => {
       }, 1500);
     }, 6000);
   }
-  refreshAll();
-  schedule();
+  startPollers(loadCache());
+  pollTokens();
   setInterval(pollTokens, 300000);
+  // After sleep: one refresh now; the pollers' own timers never fire a backlog.
+  powerMonitor.on('resume', () => {
+    log('resume');
+    refreshAll();
+  });
   setInterval(activityTick, 3000);
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  Object.values(pollers).forEach((x) => x.stop());
+  saveCache();
   llm.flush();
   llm.stopAll();
 });

@@ -18,13 +18,14 @@ function describe(linked, s, now = Date.now()) {
   const e = s.error || { code: 'unknown', message: 'Needs attention' };
   if (e.code === 'unauthorized' || e.code === 'not_linked') return { state: 'attention', detail: e.message };
   if (e.code === 'no_data') return { state: 'linked', detail: `Linked - ${e.message}` };
+  if (e.code === 'cached') return { state: 'linked', detail: `Linked - showing saved data from ${mins(now - (s.dataAt || now))}m ago, updating soon` };
   const why = e.code === 'rate_limited' && e.retryAt ? `rate limited, retry in ${mins(e.retryAt - now)}m` : e.message;
   const age = s.status === 'stale' && s.dataAt ? `, showing data from ${mins(now - s.dataAt)}m ago` : '';
   return { state: 'linked', detail: `Linked - temporarily unavailable (${why})${age}` };
 }
 
 // One row per provider for the settings UI.
-async function statusAll(states, userCfg) {
+async function statusAll(states, userCfg, tokens = {}) {
   const out = [];
   for (const p of PROVIDERS) {
     const linked = !!(await p.isLinked());
@@ -49,6 +50,7 @@ async function statusAll(states, userCfg) {
       errorCode: s && s.error ? s.error.code : null,
       retryAt: s && s.error ? s.error.retryAt || null : null,
       dataAt: s ? s.dataAt : null,
+      tokens: p.tokens ? tokens[p.id] || null : null,
     });
   }
   return out;

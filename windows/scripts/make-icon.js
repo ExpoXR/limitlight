@@ -1,4 +1,4 @@
-// Generates assets/app-icon.png (512x512): black pill with two dots. No deps.
+// Generates assets/app-icon.png (512x512): amber pill with an ink and an indigo light. No deps.
 // NOTE: never write to assets/icon.png - on Windows that is the same file as assets/Icon.png (ExpoXR mark).
 const fs = require('fs');
 const path = require('path');
@@ -20,8 +20,9 @@ for (let y = 0; y < S; y++)
     const i = (y * S + x) * 4;
     let r = 0, g = 0, b = 0, a = 0;
     const bg = cov(sdRoundRect(x, y, 256, 256, 236, 120, 120));
-    if (bg > 0) { r = 12; g = 12; b = 14; a = bg; }
-    const dots = [[170, 256, [232, 133, 90]], [342, 256, [110, 231, 183]]];
+    // LimitLight palette (website/Design/system/tokens.css): amber signature pill, ink and indigo lights
+    if (bg > 0) { r = 246; g = 168; b = 0; a = bg; }
+    const dots = [[170, 256, [18, 19, 32]], [342, 256, [97, 116, 232]]];
     for (const [dx, dy, c] of dots) {
       const k = cov(Math.hypot(x - dx, y - dy) - 52);
       if (k > 0) {

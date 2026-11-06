@@ -34,7 +34,8 @@
     },
     "files": [
       "main.js",
-      "preload.js",
+      "preload-island.js",
+      "preload-settings.js",
       "src/**/*",
       "renderer/**/*",
       "assets/**/*",

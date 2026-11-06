@@ -42,6 +42,15 @@ test('success after stale -> current, error cleared', () => {
   assert.equal(s.dataAt, NOW + 2);
 });
 
+test('saved data from the last run shows at once, marked as saved, and a fresh poll replaces it', () => {
+  const s = ps.restored({ data: { plan: 'pro', windows: [{ label: '5h', pct: 10 }] }, dataAt: NOW - 60000, fetchedAt: NOW - 60000 });
+  assert.equal(s.status, 'stale');
+  assert.equal(s.error.code, 'cached');
+  assert.equal(ps.succeeded(s, ok, NOW).status, 'current');
+  assert.deepEqual(ps.restored({ data: 'junk' }), ps.initial());
+  assert.deepEqual(ps.restored(null), ps.initial());
+});
+
 test('unlink drops cached data', () => {
   assert.deepEqual(ps.unlink(), ps.initial());
   assert.equal(ps.unlink().data, null);

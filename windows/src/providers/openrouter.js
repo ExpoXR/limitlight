@@ -1,17 +1,17 @@
 const secrets = require('../secrets');
-const { failure } = require('../provider-state');
+const { failure, requestSignal } = require('../provider-state');
 
 const BASE = 'https://openrouter.ai/api/v1';
 const money = (n) => `$${Number(n).toFixed(2)}`;
 
-async function call(p, key) {
-  return fetch(BASE + p, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10000) });
+async function call(p, key, signal) {
+  return fetch(BASE + p, { headers: { Authorization: `Bearer ${key}` }, signal: requestSignal(signal) });
 }
 
-async function fetchOpenRouter({ key = secrets.get('openrouter') } = {}) {
-  if (!key) return failure('not_linked', 'Not linked');
+async function fetchOpenRouter({ key = secrets.get('openrouter'), signal } = {}) {
+  if (!key) return secrets.unreadable('openrouter') ? failure('unauthorized', 'Saved key unreadable - paste it again') : failure('not_linked', 'Not linked');
   try {
-    let r = await call('/credits', key);
+    let r = await call('/credits', key, signal);
     if (r.ok) {
       const d = (await r.json()).data || {};
       const total = Number(d.total_credits) || 0;
@@ -21,7 +21,7 @@ async function fetchOpenRouter({ key = secrets.get('openrouter') } = {}) {
     if (r.status === 401) return failure('unauthorized', 'Invalid API key');
     if (r.status === 429) return failure('rate_limited', 'Rate limited');
     // /credits may need a management key; fall back to the key's own limit
-    r = await call('/key', key);
+    r = await call('/key', key, signal);
     if (r.status === 401) return failure('unauthorized', 'Invalid API key');
     if (r.status === 429) return failure('rate_limited', 'Rate limited');
     if (!r.ok) return failure('unknown', `HTTP ${r.status}`);

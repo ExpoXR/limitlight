@@ -1,6 +1,6 @@
 const { execFile } = require('child_process');
 const secrets = require('../secrets');
-const { failure } = require('../provider-state');
+const { failure, requestSignal } = require('../provider-state');
 
 let ghCache = { at: 0, token: null };
 
@@ -16,9 +16,9 @@ function ghToken() {
 
 const getToken = async () => secrets.get('copilot') || (await ghToken());
 
-async function fetchCopilot({ token } = {}) {
+async function fetchCopilot({ token, signal } = {}) {
   token = token || (await getToken());
-  if (!token) return failure('not_linked', 'Not linked');
+  if (!token) return secrets.unreadable('copilot') ? failure('unauthorized', 'Saved token unreadable - paste it again') : failure('not_linked', 'Not linked');
   let res;
   try {
     res = await fetch('https://api.github.com/copilot_internal/user', {
@@ -28,7 +28,7 @@ async function fetchCopilot({ token } = {}) {
         'Editor-Version': 'vscode/1.99.0',
         'User-Agent': 'GitHubCopilotChat/0.26.7',
       },
-      signal: AbortSignal.timeout(10000),
+      signal: requestSignal(signal),
     });
   } catch {
     return failure('offline', 'Offline');

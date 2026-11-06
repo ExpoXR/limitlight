@@ -1,4 +1,5 @@
 const { NOW, readFixture, tmpDir } = require('./helpers');
+const fx = (...p) => JSON.parse(readFixture(...p));
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -66,8 +67,8 @@ test('Claude maps HTTP outcomes to error codes', async (t) => {
 
 test('OpenRouter: credits, /key fallback, bad key, offline', async (t) => {
   stubFetch(t,
-    { body: { data: { total_credits: 10, total_usage: 2.5 } } },
-    { status: 403 }, { body: { data: { usage: 1, limit: 4, is_free_tier: false } } },
+    { body: fx('openrouter', 'credits.json') },
+    { status: 403 }, { body: fx('openrouter', 'key.json') },
     { status: 401 },
     new TypeError('fetch failed'));
   const a = await fetchOpenRouter({ key: 'sk-or-test' });
@@ -82,7 +83,7 @@ test('OpenRouter: credits, /key fallback, bad key, offline', async (t) => {
 
 test('Copilot: quota maths and codes', async (t) => {
   stubFetch(t,
-    { body: { copilot_plan: 'individual', quota_reset_date: '2026-12-01', quota_snapshots: { premium_interactions: { entitlement: 300, remaining: 75 } } } },
+    { body: fx('copilot', 'user.json') },
     { status: 404 },
     { status: 429 },
     { body: {} });
@@ -96,8 +97,8 @@ test('Copilot: quota maths and codes', async (t) => {
 
 test('Gemini: worst bucket wins; expiry and HTTP codes', async (t) => {
   stubFetch(t,
-    { body: { cloudaicompanionProject: 'proj-test', currentTier: { id: 'standard-tier' } } },
-    { body: { buckets: [{ remainingFraction: 0.9, modelId: 'a' }, { remainingFraction: 0.25, modelId: 'b' }] } },
+    { body: fx('gemini', 'loadCodeAssist.json') },
+    { body: fx('gemini', 'retrieveUserQuota.json') },
     { status: 403 });
   const creds = { access_token: 'ya29.test', expiry_date: NOW + 3600000 };
   const r = await fetchGemini({ creds, now: NOW });
@@ -111,7 +112,7 @@ test('Gemini: worst bucket wins; expiry and HTTP codes', async (t) => {
 test('Cursor: usage percent and codes', async (t) => {
   const jwt = ['x', Buffer.from(JSON.stringify({ sub: 'auth0|user_test' })).toString('base64url'), 'y'].join('.');
   const calls = stubFetch(t,
-    { body: { membershipType: 'pro', billingCycleEnd: '2026-12-01T00:00:00Z', individualUsage: { plan: { used: 50, limit: 200 } } } },
+    { body: fx('cursor', 'usage-summary.json') },
     { status: 401 });
   const r = await fetchCursor({ token: jwt });
   assert.equal(r.windows[0].pct, 25);

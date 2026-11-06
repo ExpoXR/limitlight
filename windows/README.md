@@ -1,118 +1,252 @@
-# LimitLight
+# LimitLight for Windows
 
-**The light that watches your AI limits.**
+**The light that watches your AI limits.** Version 2.0.0.
 
-A floating glass pill at the top of your Windows screen. It shows how much of your Claude, Codex, Copilot, Cursor, Gemini and OpenRouter limits you have used (5-hour window, weekly, monthly), and counts tokens for your own local LLMs.
+A floating glass pill at the top of your screen shows how much of your AI limits you have used:
+Claude and Codex (5-hour and weekly windows), GitHub Copilot, Cursor, Gemini CLI and OpenRouter.
+It also counts tokens for your own local LLMs. Hover to see details, and set it up once.
 
-## Install (non-technical)
-1. Download `LimitLight-Setup-<version>.exe` from the [GitHub releases](../../../releases) and double-click it.
-2. Windows SmartScreen says "unknown publisher" (the app is not signed yet, see `docs/signing.md`): click **More info** then **Run anyway**.
-3. Follow the short setup (screen, accounts, look) and click **Finish**.
+Free and open source (MIT), made by [ExpoXR](https://expoxr.com).
 
-No admin rights needed. Uninstall from Windows Settings > Apps.
+## What's new in 2.0
+
+- **Correct, honest numbers.** Every provider shows whether its data is current, stale (with its age
+  and the reason), loading or failing. Old numbers are never passed off as current. Refreshes never
+  overlap, and the app refreshes once after your PC wakes from sleep.
+- **Cloud usage for Codex.** Codex running on a server or another PC now moves the bars too.
+- **Gentle with rate limits.** Claude is asked at most every 3 minutes, and the app slows down by
+  itself after a rate limit. A restart shows the last numbers ("Saved from last run") instead of an
+  error.
+- **Accurate token counts.** Counts are taken per event, so they stay correct across midnight and
+  daylight-saving changes. The pill shows "processed" (including prompt-cache reads) and "new".
+- **New Settings** in the ExpoXR design, in Dark or Light, fully keyboard operable, with a first-run
+  setup.
+- **More control over the look**: border colour, corner radius, warning levels, pill order, how many
+  items the collapsed pill shows, and when the warning glow stops.
+- **A pill that fits.** It grows with what you have linked, stays inside your screen, and scrolls
+  when the screen is too small. It respects reduced motion and high contrast, and can be used from
+  the keyboard.
+- **Safer.** The local LLM proxy refuses web pages, enforces limits and offers access tokens. Files
+  are written crash-safely, the log is bounded and redacted, and the two windows are isolated from
+  each other.
+
+Full list: [`../CHANGELOG.md`](../CHANGELOG.md).
+
+## Install
+
+1. Download `LimitLight-Setup-<version>.exe` from the
+   [GitHub releases](https://github.com/ExpoXR/limitlight/releases) and double-click it.
+2. Windows SmartScreen says "unknown publisher" because the app is not signed yet
+   ([docs/signing.md](docs/signing.md)). Click **More info**, then **Run anyway**.
+3. Follow the short setup (welcome, screen, accounts, look) and click **Finish**.
+
+No admin rights are needed. It installs for your user only and starts with Windows (you can change
+that in the setup or in Settings). Uninstall from Windows Settings > Apps. Your settings are kept
+in `%APPDATA%\limitlight` for a reinstall.
+
+### Upgrading from 1.4.0
+Quit LimitLight from the tray, then install 2.0 over it. Settings, colours, the chosen screen, pasted
+keys and LLM counters are kept, and the setup does not appear again. LLM counters are converted to a
+new format; the old file stays as `llm-usage.v1.json`.
 
 ### Upgrading from Usage Island
-LimitLight is the new name of Usage Island (same app, new look). Uninstall **Usage Island** first (Settings > Apps), then install LimitLight. Your settings, colors, chosen screen and LLM counters carry over automatically. Keys you pasted (GitHub Copilot, OpenRouter) cannot be carried over: paste them again once in Settings > Accounts. Claude, Codex, Cursor and Gemini link themselves.
+LimitLight is the new name of Usage Island. Uninstall **Usage Island** first, then install LimitLight.
+Settings, colours, the chosen screen and LLM counters carry over automatically. Keys you pasted
+(GitHub Copilot, OpenRouter) cannot be carried over: paste them again once in Settings > Accounts.
 
-## Use
-- Hover the pill: expands. Click it to keep it open. `Ctrl+Alt+I` keeps it open **and** gives it keyboard focus (screen readers read a summary of every provider); `Esc` or `Ctrl+Alt+I` again closes it.
-- The pill grows to fit what you have linked (up to three columns) and stays inside the chosen screen's work area, below a top taskbar. If it does not fit, the open panel scrolls.
-- First start: a short setup (welcome, screen, accounts, look, finish). Close it any time and continue from the tray icon > **Continue setup**.
-- Tray icon (bottom-right): Refresh, **Display** (switch monitor), **Settings**, Start with Windows, Quit. While a refresh runs it says "Refreshing..."; the tooltip shows the last update time.
-- **Settings** (ExpoXR design, Dark or Light, fully keyboard operable):
-  - **Display**: pick the screen, start with Windows.
-  - **Appearance**: theme, pill glass color, border color (the thin edge and the light reflection on top, white by default), opacity (at least 20% so numbers stay readable) and corner radius (live preview), warning levels (default 80% / 95%), activity light, pill order, and how many items the collapsed pill shows before "+N".
-  - **Accounts**: link, unlink and color each provider; badges say Linked, Needs sign-in, Offline, Rate limited (with retry time), Beta provider unavailable or Disabled, plus the last successful update. Claude and Codex also show today's and the last 7 days' tokens.
-  - **LLMs**: the local token counters (see below).
-  - **Refresh**: interval, plus each provider's effective interval and next update, and **Refresh now**.
-  - **About**: version, **Open log folder**, **Clear log**, **Copy diagnostics**.
-- Every change saves at once ("Saved"). Removing an LLM, resetting a counter, unlinking a key and clearing the log ask first; a removed LLM can be restored with **Undo** for 10 seconds.
-- Amber glow at "nearing limit", pulsing red at "critical"; both levels are set in Appearance. Each provider also says it in words ("▲ Nearing limit", "■ Critical"), so colour is never the only sign. With Windows' "Animation effects" off, the pulse and the moving light become static rings; in high-contrast mode the pill gets a solid outline.
-- Works with only one of Claude/Codex installed; missing one shows "Not signed in".
+## Using the pill
+
+- **Hover** the pill to open it. **Click** it to keep it open.
+- **`Ctrl+Alt+I`** keeps it open *and* gives it keyboard focus, so screen readers read a summary of
+  every provider. **`Esc`**, or the shortcut again, closes it.
+- The collapsed pill shows one dot and percentage per provider (the short window, for example 5 h),
+  up to your chosen number of items, then "+N". The open panel shows every window with its reset
+  time, plus today's tokens for Claude and Codex.
+- **Status text** under each name: "▲ Nearing limit", "■ Critical", "Stale: Offline - updated 12m
+  ago", "Saved from last run", "Loading..." or the error. Colour is never the only sign.
+- **Warning glow:** amber at "nearing limit" (default 80%) and pulsing red at "critical" (default
+  95%). It stops once you have seen it: when you point at the pill, open it, or after a set time
+  (Settings > Appearance). It comes back when usage rises to the next level, when another AI gets
+  there, or after the limit resets.
+- **Activity light:** while an AI is working, a light runs round the pill. With several AIs at once,
+  its trail carries all their colours, in pill order.
+- The pill grows to fit what you have linked (up to three columns), stays inside the chosen screen's
+  work area (below a top taskbar), and scrolls when it does not fit.
+- With Windows' **Animation effects** off, the pulse and the moving light become still rings. In
+  **high contrast**, the pill gets a solid outline.
+
+**Tray icon** (bottom right): Refresh now ("Refreshing..." while it runs; the tooltip shows the last
+update), Pin open / close, Display (switch monitor), Continue setup (until setup is finished),
+Settings, Start with Windows, ExpoXR website, Open log file, Quit.
+
+## Settings
+
+Dark or Light (chosen in Appearance, never taken from Windows). Every change saves at once and says
+"Saved". Removing an LLM, resetting a counter, unlinking a key and clearing the log ask first. A
+removed LLM can be restored with **Undo** for 10 seconds.
+
+| Tab | What you can do |
+|---|---|
+| **Display** | Pick the screen for the pill (click or arrow keys), start with Windows. |
+| **Appearance** | Theme. Pill glass colour, **border colour** (edge and top reflection, white by default), **opacity** (20% minimum so numbers stay readable) and **corner radius** (0–24 px), with live preview and "Reset look to default". Warning levels. **Stop the warning glow**: on hover, on opening, after N seconds or minutes. Activity light on/off. **Pill order** and how many items the collapsed pill shows. |
+| **Accounts** | Link, unlink and colour each provider; show or hide it on the pill. Badges: Linked, Needs sign-in, Offline, Rate limited (with retry time), Beta provider unavailable, Disabled, plus the last successful update. Claude and Codex also show today's and the last 7 days' tokens. |
+| **LLMs** | Your local token counters (see below). |
+| **Refresh** | The interval (1 second to 24 hours), each provider's real interval and next update, and **Refresh now**. |
+| **About** | Version, **Open log folder**, **Clear log**, **Copy diagnostics**. |
 
 ## Supported AIs
-Only **linked** accounts show on the pill. Link in Settings > Accounts, pick a color for each.
 
-| AI | How it links | Shows |
-|----|--------------|-------|
-| Claude | Claude Code login | 5h + weekly |
-| Codex | Codex CLI login | 5h + weekly |
-| GitHub Copilot (beta) | paste GitHub token, or `gh auth login` | monthly premium requests |
-| Cursor (beta) | reads your Cursor login on this PC | monthly plan usage |
-| Gemini CLI (beta) | Gemini CLI login | daily quota |
-| OpenRouter | paste API key | credits used |
+Only linked accounts show on the pill.
 
-Beta providers use unofficial endpoints and may break. Pasted keys are stored encrypted (Windows DPAPI) in the app's data folder.
+| AI | How it links | Shows | Refreshed |
+|---|---|---|---|
+| Claude | Claude Code login | 5 h and weekly | at most every 3 min |
+| Codex | Codex CLI login (ChatGPT) | 5 h and weekly, account-wide | at most every 60 s |
+| GitHub Copilot (beta) | paste a GitHub token, or `gh auth login` | monthly premium requests | at most every 60 s |
+| Cursor (beta) | reads your Cursor login on this PC | monthly plan usage | at most every 60 s |
+| Gemini CLI (beta) | Gemini CLI login | daily quota (lowest model bucket) | at most every 60 s |
+| OpenRouter | paste an API key | credits used | at most every 60 s |
+
+Linking opens the official `claude auth login`, `codex login` or `gemini` in a terminal; LimitLight
+never sees your password. Pasted keys are stored encrypted with Windows DPAPI. Beta providers, and the
+Claude and Codex usage endpoints, are unofficial and may change without notice. LimitLight then shows
+the provider as unavailable and keeps the last numbers.
+
+**Rate limits:** Anthropic's usage endpoint rate-limits hard. If a provider answers "too many
+requests", LimitLight waits (1 minute, doubling up to 10 minutes, or the server's `Retry-After`) and
+keeps a slower pace for 30 minutes afterwards. The last good numbers and the waiting time survive a
+restart.
+
+## Where the numbers come from
+
+- **Claude:** Anthropic's usage endpoint, using the token in `~/.claude/.credentials.json`. The token
+  is never refreshed, stored, logged or sent anywhere else. If it expires, use Claude Code once.
+- **Codex:** ChatGPT's usage endpoint (the one the Codex CLI uses), using the login in
+  `~/.codex/auth.json`. It is account-wide, so Codex on servers and other PCs counts. Without a
+  ChatGPT login (API key only), or while ChatGPT is unreachable but Codex runs on this PC, it reads
+  `rate_limits` from the newest `~/.codex/sessions/**/rollout-*.jsonl`.
+- **Tokens today** (Claude, Codex): summed per event from this PC's session logs. "Processed" counts
+  every token the model handled, including prompt-cache reads; "new" leaves cache reads out. Hover,
+  or open Settings > Accounts, for the rolling 7 days. Work on other machines is not in these counts
+  (it is in the usage bars).
+
+Everything LimitLight reads, sends and stores: [docs/privacy.md](docs/privacy.md).
 
 ## LLM token counter
-Settings > **LLMs**: add a name and the address of your LLM server (Ollama `http://localhost:11434`, LM Studio `http://localhost:1234`, llama.cpp, OpenAI-compatible APIs). Each LLM gets a local address like `http://127.0.0.1:8801`. Point your app there instead of the real server; LimitLight forwards everything unchanged and adds up tokens from the responses (works with streaming; OpenAI, Ollama and Anthropic formats). If a server reports no usage, tokens are estimated and shown with `~`. Shows today + total on the pill. If your app cancels a request, LimitLight cancels it on the real server too and keeps the tokens counted so far. LimitLight must be running for the proxy to work.
 
-Each LLM card shows whether its address is listening, the last success, active requests and the last problem, with **Test connection** (asks the server for its model list, never runs a paid generation) and **Copy address**.
+Settings > **LLMs**: add a name and your server's address (presets: Ollama `http://localhost:11434`,
+LM Studio `http://localhost:1234`, llama.cpp `http://localhost:8080`, OpenAI). Each LLM gets a local
+address such as `http://127.0.0.1:8801` (OpenAI-style apps: `.../v1`). Point your app there instead
+of the real server. LimitLight forwards everything unchanged and adds up the tokens from the answers:
+streaming or not, in OpenAI, Anthropic and Ollama formats. If a server reports no token counts, they
+are estimated (about 4 characters per token) and shown with `~`. Exact and estimated counts are kept
+apart.
+
+If your app cancels a request, LimitLight cancels it on the server too and keeps the tokens counted
+so far. LimitLight must be running for the address to work.
+
+Each LLM card shows whether its address is listening, the last success, active requests and the
+last problem, with **Test connection** (asks for the model list, never runs a paid generation),
+**Copy address**, the real server address, an optional access token, **Reset counter** and **Remove**.
 
 ### Proxy security and limits
-- The local address listens on `127.0.0.1` only. Requests from web pages (any request with an `Origin` or a cross-site `Sec-Fetch-Site` header) are refused, so a website you visit cannot use your LLM through LimitLight.
-- **Access token** (per LLM, optional): turn it on to let browser-based apps in and keep every other program on the PC out. Apps send it as `X-LimitLight-Token: <token>`, or as `Authorization: Bearer <token>` when they need no API key of their own. The token is stored encrypted and never forwarded to the server.
-- Addresses must be `http://` or `https://`, without a user name, password, `?` or `#`. An address pointing back at a LimitLight port is refused. Servers that are not on this PC get a warning, because requests and API keys then travel over the network.
-- Limits: 10 s to connect, 32 MB per request (larger gets `413`), 16 parallel requests per LLM and 64 in total (more gets `503` with `Retry-After`), and slow or stalled clients are cut off. A server that sends nothing for 300 s is given up on (`504`); raise this in Settings > LLMs for long answers.
-- Streaming respects backpressure: a slow app slows the server down instead of filling memory. Hop-by-hop headers are removed, redirects are passed to your app (not followed), and WebSocket upgrades get `501`.
-
-## Activity animation
-A light orbits the pill while an AI is in use (local Claude/Codex activity, or usage going up, including usage from other PCs or servers). When several AIs work at the same time, the light's trail carries all their colors: the first AI right behind the light, then the second, third and so on, in pill order. Toggle in Settings > Appearance.
-
-## Notes
-- Glass is a tinted translucent look with sheen and rim light. True blur of the desktop behind the pill is not possible in a transparent Windows window.
-- Account linking opens the official `claude auth login` / `codex login` in a terminal. The app never sees your password.
-- Claude refresh is floored at 3 minutes: Anthropic's usage endpoint rate-limits hard (about one call per 2 minutes observed). If it still answers 429, LimitLight backs off by itself (1 min, doubling up to 10 min, or the server's `Retry-After`) and keeps a slower pace for 30 minutes afterwards. The last good numbers and the backoff survive a restart (`provider-cache.json`), so restarting shows the saved numbers ("Saved from last run") instead of an error, and never re-asks before the interval is over. Settings > Accounts only asks you to sign in again when a login is actually rejected.
-
-## Data sources (all local / read-only)
-- Claude: calls Anthropic usage endpoint with the token in `~/.claude/.credentials.json`. Token is never stored, logged, or sent anywhere else. If it expires, use Claude Code once.
-- Codex: asks ChatGPT for your account's usage with the login in `~/.codex/auth.json` (the same endpoint the Codex CLI uses, unofficial). This is account-wide, so Codex running on a server or another PC is counted too. The login is never refreshed, stored or logged; if it expires, run Codex once. Without a ChatGPT login (API key only), or while ChatGPT is unreachable but Codex is running on this PC, it falls back to `rate_limits` in the newest `~/.codex/sessions/**/rollout-*.jsonl`. Refreshed at most every 60 s.
-- "Today" tokens (Claude, Codex): summed per event from this PC's local session logs, by each event's own time. "Processed" counts every token the model handled, including prompt-cache reads; "new" leaves cache reads out. Hover for the rolling 7-day totals. Work on other machines is not in these token counts (the usage bars do include it).
-
-## Develop
-Requires Node 22+ (CI uses Node 24). Electron downloads its binary on first start.
-```
-npm ci
-npm start                    # dev run
-npm run check                # ESLint + unit tests (offline, never touches your real data)
-npm run smoke                # starts the app with mock data, saves dist/smoke.png, fails without it
-npm run shots                # screenshots of every Settings tab, every setup step and a 12-entry pill (dist/shots)
-npm run pack                 # unpacked Windows build in dist/win-unpacked
-npm run dist                 # builds dist/LimitLight-Setup-<version>.exe (also regenerates assets/app-icon.png)
-```
-Tests use synthetic data from `../fixtures/` and point every store at a temp folder through
-`LIMITLIGHT_USER_DATA`. CI (`.github/workflows/windows.yml`) runs check, smoke, screenshots and the NSIS build on
-`windows-latest` for every push and pull request, and keeps the screenshots and the installer as
-artifacts.
-
-### Release
-1. Add the changes under a new version heading in `../CHANGELOG.md`.
-2. Run the [packaging checklist](docs/packaging-checklist.md) on a real Windows PC with the CI
-   installer of that commit.
-3. Tag and push: `git tag windows-v2.0.0 && git push origin windows-v2.0.0`. A tag with a hyphen
-   (`windows-v2.1.0-beta.1`) becomes a pre-release.
-
-CI sets the version from the tag, builds, signs when the certificate secrets exist
-([docs/signing.md](docs/signing.md)), checks the signature, and publishes the installer as a GitHub
-release. What LimitLight reads, sends and stores: [docs/privacy.md](docs/privacy.md).
-Fake 5h percentages for Claude and Codex to test the warn colors:
-```
-LIMITLIGHT_MOCK=85,97 npm start                        # bash
-$env:LIMITLIGHT_MOCK="85,97"; npm start                # PowerShell
-```
-If launched from inside VS Code and it errors `Cannot read properties of undefined (reading 'requestSingleInstanceLock')`, unset `ELECTRON_RUN_AS_NODE`.
-
-### Assets
-- `assets/app-icon.png` - the app/tray icon (black pill, two dots). Generated by `npm run icon` (`scripts/make-icon.js`). Do not name it `icon.png`: on Windows that is the same file as `Icon.png`.
-- `assets/Icon.png`, `assets/ExpoXR-Logo.png`, `assets/ExpoXR-Logo_White.png` - ExpoXR brand files, shown in Settings > About.
-
-## Display test checklist
-Before a release, check the pill on a real Windows PC: 100%, 125%, 150% and 200% scaling; two monitors with different scaling (move the pill between them in Settings > Display); a monitor placed left of or above the main one (negative coordinates); the taskbar at the top, left and right; unplugging the monitor the pill is on (it moves to the main screen); a 1366×768 screen with ten or more entries (the panel scrolls). `LIMITLIGHT_MOCK=85,97 LIMITLIGHT_MOCK_N=12 LIMITLIGHT_MOCK_STATES=1 npm start` fills the pill with test data.
+- The local address listens on `127.0.0.1` only. Requests from web pages are refused (any request
+  with an `Origin` or a cross-site `Sec-Fetch-Site` header), so a website you visit cannot use your
+  LLM through LimitLight.
+- **Access token** (optional, per LLM): lets browser-based apps in and keeps every other program on
+  the PC out. Apps send it as `X-LimitLight-Token: <token>`, or as `Authorization: Bearer <token>`
+  when they need no API key of their own. It is stored encrypted and never forwarded.
+- Addresses must be `http://` or `https://`, without a user name, password, `?` or `#`. An address
+  pointing back at LimitLight is refused. Servers that are not on this PC get a warning, because
+  requests and API keys then travel over the network.
+- **Limits:**
+  - 10 s to connect.
+  - 32 MB per request (larger gets `413`).
+  - 16 parallel requests per LLM and 64 in total (more gets `503` with `Retry-After`).
+  - Slow or stalled apps are cut off.
+  - A server silent for 300 s is given up on (`504`); change this in Settings > LLMs for long
+    answers.
+- **Streaming:** a slow app slows the server down instead of filling memory. Hop-by-hop headers are
+  removed, redirects go back to your app (they are not followed), and WebSocket upgrades get `501`.
 
 ## Troubleshooting
-Tray icon > **Open log file** (`%APPDATA%\limitlight\limitlight.log`, rotated to `.1`-`.3` at 512 KB, 2 MB at most). Settings > About has **Open log folder** and **Copy diagnostics** (versions, screens and status codes only). Tokens, keys, cookies and your user folder are redacted before anything is written. Start with `LIMITLIGHT_DEBUG=1` to log every refresh.
 
-Settings, saved keys and LLM counters are written crash-safely: a damaged file is restored from its `.bak` copy, and Settings says so.
+- **Log:** tray > **Open log file**, or Settings > About > **Open log folder**
+  (`%APPDATA%\limitlight\limitlight.log`). It rotates to `.1`–`.3` at 512 KB, so it never exceeds
+  2 MB. Tokens, keys, cookies and your user folder are removed before anything is written. **Clear
+  log** empties it. Start with `LIMITLIGHT_DEBUG=1` to log every refresh.
+- **Copy diagnostics** (Settings > About) puts versions, screens and status codes on the clipboard
+  for a support message. It contains no keys, tokens, prompts or file paths.
+- **Damaged settings:** settings, keys and counters are written crash-safely. A damaged file is
+  restored from its `.bak` copy, and Settings > Display says so.
+- **Claude shows "Rate limited":** wait; it retries by itself and keeps the last numbers. Restarting
+  does not help, and does not hurt either.
+- **A provider says "Needs sign-in":** use the official tool once (Claude Code, `codex`, `gemini`, or
+  open Cursor), then Settings > Accounts > **Re-check status**.
+- **True blur behind the glass** is not possible in a transparent Windows window. The glass is a
+  tinted, translucent look with a reflection and a rim light.
+
+## Develop
+
+Requires Node 22+ (CI uses Node 24). Electron downloads its binary on first start.
+
+```
+npm ci
+npm start           # run from source
+npm run check       # ESLint + 100+ offline unit tests (never touches your real data)
+npm run smoke       # start with mock data, save dist/smoke.png, fail without it
+npm run shots       # screenshots: every Settings tab, every setup step, a 12-entry pill (dist/shots)
+npm run pack        # unpacked Windows build in dist/win-unpacked
+npm run dist        # dist/LimitLight-Setup-<version>.exe (also regenerates assets/app-icon.png)
+```
+
+Test data instead of real accounts:
+
+```
+LIMITLIGHT_MOCK=85,97 npm start                                         # bash: 5 h values for the first providers
+$env:LIMITLIGHT_MOCK="85,97"; npm start                                 # PowerShell
+LIMITLIGHT_MOCK=85,97 LIMITLIGHT_MOCK_N=12 LIMITLIGHT_MOCK_STATES=1 LIMITLIGHT_ACTIVE=1 npm start
+#   12 entries (fake LLMs above 6), stale/error/loading examples, activity light on
+```
+
+`LIMITLIGHT_USER_DATA=<folder>` uses a separate profile, so your real settings are never touched.
+If `npm start` from VS Code fails with `Cannot read properties of undefined (reading
+'requestSingleInstanceLock')`, unset `ELECTRON_RUN_AS_NODE`.
+
+**Layout:**
+- `main.js` wires windows, tray, polling and IPC.
+- `src/` holds providers, provider state, poller, backoff, tokens, storage, log, LLM proxy and IPC
+  validation.
+- `renderer/` holds the pill (`index.html`, `app.js`, `glow.js`) and Settings (`settings.*`,
+  `theme.js`).
+- `preload-island.js` and `preload-settings.js` give each window only what it needs.
+- `test/` holds the unit tests; the synthetic data is in `../fixtures/`.
+
+**Design:** Settings uses the ExpoXR design system. `renderer/expoxr-system.css` and
+`renderer/fonts/` are generated from `website/Design/system/tokens.css`; never edit them by hand (see
+the [root README](../README.md)).
+
+**Icon:** `assets/app-icon.png` (amber pill with an ink and an indigo light) is generated by
+`npm run icon` (`scripts/make-icon.js`). Do not name it `icon.png`: on Windows that is the same file
+as `Icon.png`.
+
+**CI** (`../.github/workflows/windows.yml`, on `windows-latest`) runs check, smoke, screenshots and
+the installer build on every push to `main`/`master` and on pull requests, and keeps the screenshots
+and the installer as artifacts.
+
+## Release
+
+1. Put the changes under a new version heading in [`../CHANGELOG.md`](../CHANGELOG.md).
+2. Push, and wait for the **Windows** workflow to pass.
+3. Run the [packaging checklist](docs/packaging-checklist.md) on a real Windows PC with that run's
+   installer. Its "Running" section covers scaling, several monitors, taskbar positions and
+   1366×768.
+4. Tag and push, for example `git tag windows-v2.0.0 && git push origin windows-v2.0.0`. A tag with a
+   hyphen (`windows-v2.1.0-beta.1`) becomes a pre-release.
+
+CI takes the version from the tag, builds, signs when the certificate secrets exist
+([docs/signing.md](docs/signing.md)), checks the signature, and publishes the installer as a GitHub
+release. The installer is never committed to the repository; it is over GitHub's 100 MB file limit.
 
 ---
 

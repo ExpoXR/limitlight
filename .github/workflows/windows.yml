@@ -77,5 +77,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" LimitLight-Setup-*.exe --repo "$GITHUB_REPOSITORY" --title "LimitLight for Windows ${GITHUB_REF_NAME#windows-v}" --generate-notes $pre
+          # A release created by hand on github.com for this tag only gets the installer (re)attached.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" LimitLight-Setup-*.exe --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
+            gh release create "$GITHUB_REF_NAME" LimitLight-Setup-*.exe --repo "$GITHUB_REPOSITORY" --title "LimitLight for Windows ${GITHUB_REF_NAME#windows-v}" --generate-notes $pre
+          fi

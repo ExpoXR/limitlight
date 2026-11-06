@@ -23,8 +23,14 @@ attached to the tag (or the `LimitLight-Setup` artifact of the commit). Tick eac
 - [ ] **Single instance**: starting LimitLight again opens Settings instead of a second pill.
 - [ ] **Start with Windows** on: sign out and in, LimitLight starts. Off: it does not.
 - [ ] **Sleep and resume**: after resume every provider refreshes once (log: `resume`), no burst.
-- [ ] **Display checklist** in `README.md` (scaling, mixed DPI, negative coordinates, taskbar edges,
-      unplugging, 1366×768).
+- [ ] **Displays:** 100%, 125%, 150% and 200% scaling; two monitors with different scaling (move the
+      pill between them in Settings > Display); a monitor left of or above the main one (negative
+      coordinates); taskbar at the top, left and right (the pill stays below/beside it); unplugging
+      the monitor the pill is on (it moves to the main screen); a 1366×768 screen with ten or more
+      entries (the panel scrolls). Test data:
+      `LIMITLIGHT_MOCK=85,97 LIMITLIGHT_MOCK_N=12 LIMITLIGHT_MOCK_STATES=1 npm start`.
+- [ ] **Warning glow** at 100%: stops on hover / opening / after the set time (Settings > Appearance),
+      the "Critical" text stays.
 - [ ] **Keyboard**: `Ctrl+Alt+I` opens the pill with focus, Narrator reads the summary, `Esc` closes.
 - [ ] **Reduced motion** (Settings > Accessibility > Visual effects > Animation effects off): no pulse,
       no moving light, static rings instead.

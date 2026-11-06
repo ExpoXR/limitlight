@@ -1,0 +1,108 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:" />
+<title>LimitLight - Settings</title>
+<link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+<div class="shell">
+  <nav>
+    <div class="brand">LimitLight</div>
+    <button class="tab active" data-tab="display">Display</button>
+    <button class="tab" data-tab="appearance">Appearance</button>
+    <button class="tab" data-tab="accounts">Accounts</button>
+    <button class="tab" data-tab="llms">LLMs</button>
+    <button class="tab" data-tab="refresh">Refresh</button>
+    <button class="tab" data-tab="about">About</button>
+  </nav>
+
+  <main>
+    <section id="display" class="pane active">
+      <h1>Display</h1>
+      <p class="sub">Choose which screen LimitLight appears on.</p>
+      <div id="map"></div>
+      <p id="hint" class="hint"></p>
+      <label class="check"><input type="checkbox" id="auto" /> Start automatically with Windows</label>
+      <p class="tips">Hover the pill to expand it. Click it or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> to keep it open.</p>
+    </section>
+
+    <section id="appearance" class="pane">
+      <h1>Appearance</h1>
+      <p class="sub">Glass look of the pill.</p>
+      <div class="preview"><div id="pv"><span><i class="d c"></i>62%</span><span><i class="d x"></i>34%</span></div></div>
+
+      <div class="field">
+        <label>Glass color</label>
+        <div class="ctl"><input type="color" id="gcolor" /><code id="gcolorv"></code></div>
+      </div>
+      <div class="field">
+        <label>Transparency</label>
+        <div class="ctl"><input type="range" id="galpha" min="0" max="100" /><code id="galphav"></code></div>
+      </div>
+      <p class="hint">0% = fully clear, 100% = solid. Final color: <code id="rgba"></code></p>
+      <button class="ghost" id="greset">Reset to default</button>
+
+      <h2>Activity animation</h2>
+      <label class="check"><input type="checkbox" id="orbit" /> Show a light orbiting the pill while an AI is being used</label>
+      <p class="hint">Uses the color of the AI that is active. Detected from local Claude/Codex activity and from usage going up.</p>
+    </section>
+
+    <section id="accounts" class="pane">
+      <h1>Accounts</h1>
+      <p class="sub">Only linked accounts appear on the pill. Pick a color for each. Logins happen in the official tools; keys you paste are stored encrypted on this PC.</p>
+      <div id="acc"></div>
+      <button class="ghost" id="recheck">Re-check status</button>
+    </section>
+
+    <section id="llms" class="pane">
+      <h1>LLMs</h1>
+      <p class="sub">Count tokens for your own LLM servers (Ollama, LM Studio, llama.cpp, any OpenAI-compatible API). Each LLM gets a local address; point your app at it instead of the real server and LimitLight adds up the tokens.</p>
+      <div id="llmlist"></div>
+      <div class="acc addbox">
+        <div class="field"><label>Name</label><div class="ctl"><input type="text" id="lname" maxlength="40" placeholder="e.g. Llama 3 on my PC" /></div></div>
+        <div class="field"><label>Server address</label><div class="ctl"><input type="text" id="lurl" placeholder="http://localhost:11434" /></div></div>
+        <div class="chips presets" id="lpresets"></div>
+        <div class="errtxt" id="lerr"></div>
+        <button class="btn" id="ladd">Add LLM</button>
+      </div>
+      <p class="hint">Only local counting: nothing is sent anywhere except to the server you entered. Tokens come from the server's own response; if a server reports none, the count is estimated (shown with ~).</p>
+    </section>
+
+    <section id="refresh" class="pane">
+      <h1>Auto refresh</h1>
+      <p class="sub">How often usage numbers update.</p>
+      <div class="field">
+        <label>Every</label>
+        <div class="ctl">
+          <input type="number" id="rval" min="1" step="1" />
+          <select id="runit"><option value="1">seconds</option><option value="60">minutes</option><option value="3600">hours</option></select>
+        </div>
+      </div>
+      <div class="chips" id="chips"></div>
+      <p class="hint" id="rnote"></p>
+      <p class="hint">Codex is read locally (cheap). Claude uses a network call, so it is never faster than every 60 seconds (and backs off automatically if it gets rate limited).</p>
+    </section>
+
+    <section id="about" class="pane">
+      <h1>About</h1>
+      <div class="about">
+        <img class="xr-mark" src="../assets/Icon.png" alt="ExpoXR mark" />
+        <div class="logo">LimitLight</div>
+        <p class="ver">Version <span id="ver"></span></p>
+        <p class="tag">The light that watches your AI limits.</p>
+        <p>A floating pill for Windows that shows your Claude, Codex and other AI usage at a glance.</p>
+        <p class="by">Made by</p>
+        <a href="#" class="ext xr-logo-link" title="expoxr.com"><img class="xr-logo" src="../assets/ExpoXR-Logo_White.png" alt="ExpoXR" /></a>
+        <p><a href="#" class="link ext">expoxr.com</a></p>
+        <p class="hint">Reads usage locally from your own Claude and Codex sign-ins. Nothing is sent to anyone else.</p>
+      </div>
+    </section>
+
+    <footer><button id="done">Close</button></footer>
+  </main>
+</div>
+<script src="settings.js"></script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+{
+  "name": "limitlight",
+  "version": "1.4.0",
+  "private": true,
+  "description": "LimitLight - a floating pill for Windows that watches your AI usage limits (Claude, Codex, Copilot, Cursor, Gemini, OpenRouter, local LLMs)",
+  "main": "main.js",
+  "author": "ExpoXR",
+  "homepage": "https://expoxr.com",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/**/*.test.js\"",
+    "test:watch": "node --test --watch \"test/**/*.test.js\"",
+    "lint": "eslint .",
+    "check": "npm run lint && npm test",
+    "smoke": "node scripts/smoke.js",
+    "icon": "node scripts/make-icon.js",
+    "pack": "node scripts/make-icon.js && electron-builder --win --dir",
+    "dist": "node scripts/make-icon.js && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.14.0",
+    "globals": "^17.14.0"
+  },
+  "build": {
+    "appId": "com.expoxr.limitlight",
+    "productName": "LimitLight",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/app-icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "LimitLight-Setup.exe"
+    }
+  },
+  "dependencies": {
+    "sql.js": "^1.15.2"
+  },
+  "allowScripts": {
+    "electron-winstaller": false
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

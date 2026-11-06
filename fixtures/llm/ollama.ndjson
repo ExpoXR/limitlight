@@ -1,0 +1,3 @@
+{"model":"test-model","response":"Hel","done":false}
+{"model":"test-model","response":"lo","done":false}
+{"model":"test-model","response":"","done":true,"prompt_eval_count":30,"eval_count":7}

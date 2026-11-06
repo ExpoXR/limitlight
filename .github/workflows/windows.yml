@@ -1,0 +1,44 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', 'fixtures/**', '.github/workflows/windows.yml']
+    tags: ['windows-v*']
+  pull_request:
+    paths: ['windows/**', 'fixtures/**', '.github/workflows/windows.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      # Real app start with mock data; fails unless the built-in debug screenshot appears.
+      - run: npm run smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-screenshot
+          path: windows/dist/smoke.png
+          if-no-files-found: ignore
+      - run: npm run dist
+        env:
+          # Unsigned until a certificate exists (docs/signing.md); stop electron-builder looking for one.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LimitLight-Setup
+          path: windows/dist/LimitLight-Setup.exe

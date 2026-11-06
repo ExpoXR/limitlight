@@ -1,0 +1,22 @@
+# Node / Electron
+node_modules/
+windows/dist/
+*.log
+wearos/
+android/
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+.idea/
+*.iml
+captures/
+.kotlin/
+
+# OS
+.DS_Store
+Thumbs.db
+PLAN.md

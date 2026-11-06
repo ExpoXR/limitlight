@@ -1,0 +1,99 @@
+:root {
+  --claude: #e8855a;
+  --codex: #6ee7b7;
+  --ok: #e8e8ea;
+  --warn: #fbbf24;
+  --crit: #f87171;
+  --spring: cubic-bezier(0.34, 1.45, 0.5, 1);
+  --glass-rgb: 28, 28, 32;
+  --glass-a: 0.55;
+  --rim: inset 0 1px 0 rgba(255,255,255,.38), inset 0 -1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.14);
+  --drop: 0 8px 28px rgba(0,0,0,.35);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: #fff; }
+
+#island {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  /* glass: tint + top sheen + soft inner highlight (no true backdrop blur: transparent windows can't blur the desktop) */
+  background:
+    radial-gradient(120% 90% at 50% -20%, rgba(255,255,255,.28), rgba(255,255,255,0) 60%),
+    linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,0) 50%),
+    rgba(var(--glass-rgb), var(--glass-a));
+  overflow: hidden;
+  width: var(--cw, 170px);
+  height: 36px;
+  border-radius: 20px;
+  box-shadow: var(--rim), var(--drop);
+  transition: width 0.55s var(--spring), height 0.55s var(--spring), border-radius 0.55s var(--spring), box-shadow 0.3s;
+  text-shadow: 0 1px 2px rgba(0,0,0,.45);
+  cursor: default;
+}
+#island.expanded { width: var(--ew, 450px); height: var(--eh, 176px); border-radius: 30px; }
+#island.glow-warn { box-shadow: var(--rim), var(--drop), 0 0 0 1px rgba(251,191,36,.5), 0 0 18px rgba(251,191,36,.35); }
+#island.glow-crit { animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse {
+  0%, 100% { box-shadow: var(--rim), var(--drop), 0 0 0 1px rgba(248,113,113,.6), 0 0 14px rgba(248,113,113,.35); }
+  50% { box-shadow: var(--rim), var(--drop), 0 0 0 1px rgba(248,113,113,.9), 0 0 26px rgba(248,113,113,.7); }
+}
+
+/* collapsed content */
+.mini { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 22px; transition: opacity 0.2s, transform 0.4s var(--spring); }
+.expanded .mini { opacity: 0; transform: scale(0.8); pointer-events: none; }
+.m { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; display: inline-block; flex: none; }
+.m .dot, .prov .dot { color: var(--c); box-shadow: 0 0 8px var(--c); }
+.m, .prov { --c: #fff; }
+.m.lvl-warn b, .m.lvl-crit b { font-weight: 700; }
+.lvl-warn { --lv: var(--warn); }
+.lvl-crit { --lv: var(--crit); }
+.m b { color: var(--lv, #fff); }
+.m.off { opacity: 0.4; }
+.m.stale { opacity: 0.6; }
+.m.stale b::after { content: '*'; margin-left: 1px; }
+
+/* expanded content */
+.full { position: absolute; inset: 0; padding: 16px 22px; display: grid; grid-template-columns: repeat(var(--cols, 2), 1fr); grid-auto-rows: min-content; align-content: start; gap: 16px 18px; opacity: 0; transform: scale(0.94); transition: opacity 0.15s, transform 0.3s; pointer-events: none; }
+.expanded .full { opacity: 1; transform: scale(1); transition: opacity 0.3s 0.12s, transform 0.5s 0.05s var(--spring); pointer-events: auto; }
+.prov header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+.prov .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prov .plan { font-size: 10px; font-weight: 600; color: rgba(255,255,255,.6); text-transform: uppercase; letter-spacing: .06em; }
+/* status marker on its own line so it is never squeezed; empty when current */
+.prov .err { flex-basis: 100%; padding-left: 17px; font-size: 10px; font-weight: 600; color: var(--warn); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prov .err:empty { display: none; }
+.row { display: grid; grid-template-columns: 36px 1fr 38px; grid-template-areas: "l b p" ". r r"; align-items: center; column-gap: 8px; margin-bottom: 8px; }
+.row label { grid-area: l; font-size: 11px; color: rgba(255,255,255,.72); }
+.row .bar { grid-area: b; height: 7px; border-radius: 4px; background: rgba(255,255,255,.14); overflow: hidden; }
+.row .bar u { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--lv, var(--c)); transition: width 0.7s var(--spring), background 0.3s; }
+.row .pct { grid-area: p; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; color: var(--lv, #fff); }
+.row .reset { grid-area: r; font-size: 10px; color: rgba(255,255,255,.58); font-style: normal; margin-top: 2px; }
+.tok { font-size: 11px; color: rgba(255,255,255,.68); margin-top: 4px; }
+.tok b { color: #d6d6da; font-weight: 600; }
+.prov.stale .row, .prov.off .row { opacity: 0.45; }
+
+.empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: rgba(255,255,255,.7); transition: opacity .2s; }
+.empty .sm { display: none; }
+.expanded .empty { font-size: 13px; }
+.row .reset.note { color: rgba(255,255,255,.7); }
+
+/* orbiting light while an AI is in use */
+@property --ang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+#island::before, #island::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 5;
+  opacity: 0; transition: opacity .6s;
+  background: conic-gradient(from var(--ang), transparent 0deg, transparent 190deg, var(--o1, #fff) 285deg, var(--o2, #fff) 335deg, #fff 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: orbit 2.6s linear infinite;
+}
+#island::after { padding: 2px; }
+#island::before { padding: 5px; filter: blur(5px); }
+#island.orbiting::before, #island.orbiting::after { opacity: 1; }
+@keyframes orbit { to { --ang: 360deg; } }
+.empty[hidden] { display: none; }
+
+.bigtok { font-size: 12px; color: rgba(255,255,255,.7); margin: 4px 0 6px; }
+.bigtok b { font-size: 24px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; margin-right: 2px; }

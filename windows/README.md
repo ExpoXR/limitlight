@@ -5,9 +5,9 @@
 A floating glass pill at the top of your Windows screen. It shows how much of your Claude, Codex, Copilot, Cursor, Gemini and OpenRouter limits you have used (5-hour window, weekly, monthly), and counts tokens for your own local LLMs.
 
 ## Install (non-technical)
-1. Double-click `LimitLight-Setup.exe`.
-2. Windows SmartScreen says "unknown publisher" (app is unsigned): click **More info** then **Run anyway**.
-3. Pick your screen in the setup window, click **Done**.
+1. Download `LimitLight-Setup-<version>.exe` from the [GitHub releases](../../../releases) and double-click it.
+2. Windows SmartScreen says "unknown publisher" (the app is not signed yet, see `docs/signing.md`): click **More info** then **Run anyway**.
+3. Follow the short setup (screen, accounts, look) and click **Finish**.
 
 No admin rights needed. Uninstall from Windows Settings > Apps.
 
@@ -76,12 +76,25 @@ npm ci
 npm start                    # dev run
 npm run check                # ESLint + unit tests (offline, never touches your real data)
 npm run smoke                # starts the app with mock data, saves dist/smoke.png, fails without it
+npm run shots                # screenshots of every Settings tab, every setup step and a 12-entry pill (dist/shots)
 npm run pack                 # unpacked Windows build in dist/win-unpacked
-npm run dist                 # builds dist/LimitLight-Setup.exe (also regenerates assets/app-icon.png)
+npm run dist                 # builds dist/LimitLight-Setup-<version>.exe (also regenerates assets/app-icon.png)
 ```
 Tests use synthetic data from `../fixtures/` and point every store at a temp folder through
-`LIMITLIGHT_USER_DATA`. CI (`.github/workflows/windows.yml`) runs check, smoke and the NSIS build on
-`windows-latest`.
+`LIMITLIGHT_USER_DATA`. CI (`.github/workflows/windows.yml`) runs check, smoke, screenshots and the NSIS build on
+`windows-latest` for every push and pull request, and keeps the screenshots and the installer as
+artifacts.
+
+### Release
+1. Add the changes under a new version heading in `../CHANGELOG.md`.
+2. Run the [packaging checklist](docs/packaging-checklist.md) on a real Windows PC with the CI
+   installer of that commit.
+3. Tag and push: `git tag windows-v2.0.0 && git push origin windows-v2.0.0`. A tag with a hyphen
+   (`windows-v2.1.0-beta.1`) becomes a pre-release.
+
+CI sets the version from the tag, builds, signs when the certificate secrets exist
+([docs/signing.md](docs/signing.md)), checks the signature, and publishes the installer as a GitHub
+release. What LimitLight reads, sends and stores: [docs/privacy.md](docs/privacy.md).
 Fake 5h percentages for Claude and Codex to test the warn colors:
 ```
 LIMITLIGHT_MOCK=85,97 npm start                        # bash

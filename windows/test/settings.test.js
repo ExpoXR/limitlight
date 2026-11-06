@@ -60,3 +60,10 @@ test('glass: border/reflection colour defaults to white; opacity never below the
   assert.equal(sanitize({ ...defaults, glass: { alpha: 0 } }).glass.alpha, 0.2);
   assert.equal(sanitize({ ...defaults, glass: { alpha: 0.6 } }).glass.alpha, 0.6);
 });
+
+test('warning glow acknowledgement: defaults hover + open, timer 0..24h', () => {
+  assert.deepEqual(sanitize({ ...defaults }).glowAck, { hover: true, open: true, afterSec: 0 });
+  assert.deepEqual(sanitize({ ...defaults, glowAck: { hover: false, open: true, afterSec: 90.4 } }).glowAck, { hover: false, open: true, afterSec: 90 });
+  assert.equal(sanitize({ ...defaults, glowAck: { afterSec: 1e9 } }).glowAck.afterSec, 86400);
+  assert.equal(sanitize({ ...defaults, glowAck: 'x' }).glowAck.hover, true);
+});

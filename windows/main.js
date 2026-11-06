@@ -339,7 +339,19 @@ const saveCacheSoon = () => cacheTimer || (cacheTimer = setTimeout(saveCache, 20
 function loadCache() {
   const c = require('./src/storage').read(cacheFile(), {}).value || {};
   backoff.restore(c.backoff);
-  for (const [id, saved] of Object.entries(c.providers || {})) if (byId[id]) states[id] = ps.restored(saved);
+  for (const [id, saved] of Object.entries(c.providers || {})) {
+    if (!byId[id]) continue;
+    states[id] = ps.restored(saved);
+    // logged out since the last run: drop the saved numbers now, not when the first poll is due
+    Promise.resolve(byId[id].isLinked())
+      .then((linked) => {
+        if (!linked && states[id] && states[id].error && states[id].error.code === 'cached') {
+          states[id] = ps.unlink();
+          push();
+        }
+      })
+      .catch(() => {});
+  }
   return c.providers || {};
 }
 
@@ -403,7 +415,7 @@ async function relink(p) {
 
 function appearance() {
   const s = settings.load();
-  return { ...s.glass, orbit: s.orbit, radius: s.radius, warnPct: s.warnPct, critPct: s.critPct, maxVisible: s.maxVisible };
+  return { ...s.glass, orbit: s.orbit, radius: s.radius, warnPct: s.warnPct, critPct: s.critPct, maxVisible: s.maxVisible, glowAck: s.glowAck };
 }
 function pushAppearance() {
   if (win && !win.isDestroyed()) win.webContents.send('appearance', appearance());
@@ -521,11 +533,12 @@ handle(fromSettings, 'update-settings', (_e, patch) => {
   if (patch.theme !== undefined) allowed.theme = patch.theme;
   if (patch.warnPct !== undefined) allowed.warnPct = Number(patch.warnPct);
   if (patch.critPct !== undefined) allowed.critPct = Number(patch.critPct);
+  if (patch.glowAck !== undefined) allowed.glowAck = { ...settings.load().glowAck, ...patch.glowAck };
   if (patch.maxVisible !== undefined) allowed.maxVisible = Number(patch.maxVisible);
   if (Array.isArray(patch.order)) allowed.order = patch.order;
   if (patch.onboardingStep !== undefined) allowed.onboarding = { ...settings.load().onboarding, step: Number(patch.onboardingStep) };
   const s = settings.save(allowed);
-  if (allowed.glass || ['orbit', 'radius', 'warnPct', 'critPct', 'maxVisible'].some((k) => allowed[k] !== undefined)) pushAppearance();
+  if (allowed.glass || ['orbit', 'radius', 'warnPct', 'critPct', 'maxVisible', 'glowAck'].some((k) => allowed[k] !== undefined)) pushAppearance();
   if (allowed.order) push();
   if (allowed.refreshSec !== undefined) Object.values(pollers).forEach((x) => x.reschedule());
   if (allowed.llmIdleSec !== undefined) llmApply();

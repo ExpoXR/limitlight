@@ -5,7 +5,7 @@
 
 | Platform | Folder | What it is | Status |
 |---|---|---|---|
-| Windows | [`windows/`](windows/) | Floating pill + tray app (Electron) | 1.4.0, see [windows/README.md](windows/README.md) |
+| Windows | [`windows/`](windows/) | Floating pill + tray app (Electron) | 2.0.0, see [windows/README.md](windows/README.md) |
 | Android | [`android/`](android/) | Phone app with home-screen widgets | planned |
 | Wear OS | [`wearos/`](wearos/) | Tile and complications, fed by the phone | planned |
 

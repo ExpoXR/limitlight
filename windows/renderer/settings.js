@@ -308,6 +308,27 @@ function checkThresholds() {
   $('crit').setAttribute('aria-invalid', String(bad));
   if (!bad) update({ warnPct: w, critPct: c });
 }
+// Warning glow acknowledgement
+function paintAck() {
+  const a = S.glowAck;
+  $('ackhover').checked = a.hover;
+  $('ackopen').checked = a.open;
+  $('acktimer').checked = a.afterSec > 0;
+  const unit = a.afterSec && a.afterSec % 60 === 0 ? 60 : 1;
+  $('ackunit').value = String(unit);
+  $('ackval').value = a.afterSec ? a.afterSec / unit : 30;
+  $('ackval').disabled = $('ackunit').disabled = !(a.afterSec > 0);
+}
+function saveAck() {
+  const n = Math.round(Number($('ackval').value));
+  const okN = n >= 1 && n <= 1440;
+  $('ackval').setAttribute('aria-invalid', String($('acktimer').checked && !okN));
+  if ($('acktimer').checked && !okN) return toast('Choose 1 to 1440.', { warn: true });
+  S.glowAck = { hover: $('ackhover').checked, open: $('ackopen').checked, afterSec: $('acktimer').checked ? n * Number($('ackunit').value) : 0 };
+  paintAck();
+  update({ glowAck: S.glowAck });
+}
+for (const id of ['ackhover', 'ackopen', 'acktimer', 'ackval', 'ackunit']) $(id).onchange = saveAck;
 $('warn').onchange = checkThresholds;
 $('crit').onchange = checkThresholds;
 $('maxvis').onchange = () => {
@@ -769,6 +790,7 @@ $('diag').onclick = () => busy($('diag'), 'Copying...', async () => {
   $('warn').value = S.warnPct;
   $('crit').value = S.critPct;
   $('maxvis').value = S.maxVisible;
+  paintAck();
   $('idle').value = S.llmIdleSec;
   paintGlass(S.glass);
   paintRadius(S.radius);

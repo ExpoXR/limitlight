@@ -42,6 +42,7 @@ const SETTINGS_PATCH = v.shape({
   theme: v.oneOf('dark', 'light'),
   warnPct: v.num(1, 100),
   critPct: v.num(1, 100),
+  glowAck: v.shape({ hover: v.bool, open: v.bool, afterSec: v.num(0, 86400) }),
   maxVisible: v.num(1, 12),
   order: v.arrayOf(v.str(120), 200),
   onboardingStep: v.num(0, 4),

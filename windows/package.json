@@ -1,6 +1,6 @@
 {
   "name": "limitlight",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "private": true,
   "description": "LimitLight - a floating pill for Windows that watches your AI usage limits (Claude, Codex, Copilot, Cursor, Gemini, OpenRouter, local LLMs)",
   "main": "main.js",
@@ -16,7 +16,8 @@
     "smoke": "node scripts/smoke.js",
     "icon": "node scripts/make-icon.js",
     "pack": "node scripts/make-icon.js && electron-builder --win --dir",
-    "dist": "node scripts/make-icon.js && electron-builder --win nsis"
+    "dist": "node scripts/make-icon.js && electron-builder --win nsis",
+    "shots": "node scripts/shots.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -39,7 +40,9 @@
       "src/**/*",
       "renderer/**/*",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/sql.js/dist/!(sql-wasm.js|sql-wasm.wasm)",
+      "!node_modules/sql.js/{logo.svg,documentation_index.md,eslint.config.cjs,CONTRIBUTING.md,AUTHORS,README.md}"
     ],
     "win": {
       "target": [
@@ -60,7 +63,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "LimitLight-Setup.exe"
+      "artifactName": "LimitLight-Setup-${version}.exe"
     }
   },
   "dependencies": {

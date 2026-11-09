@@ -67,6 +67,16 @@ test('browser requests are refused; desktop clients pass', async (t) => {
   assert.equal((await raw(p.port)).status, 200);
 });
 
+test('standing in for Ollama ("count every app"): browser requests pass with Origin, Ollama decides', async (t) => {
+  let origin = null;
+  const p = await proxy(t, (req, res) => {
+    origin = req.headers.origin;
+    res.end('ok');
+  }, { takeover: true });
+  assert.equal((await raw(p.port, { headers: { origin: 'http://localhost:3000' } })).status, 200);
+  assert.equal(origin, 'http://localhost:3000'); // forwarded untouched for Ollama's OLLAMA_ORIGINS check
+});
+
 test('with an access token: required for everyone, accepted from browsers, never forwarded', async (t) => {
   let seen = null;
   const p = await proxy(t, (req, res) => {

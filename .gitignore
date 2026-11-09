@@ -20,3 +20,9 @@ captures/
 .DS_Store
 Thumbs.db
 PLAN.md
+
+#Agents
+AGENTS.md
+CLAUDE.md
+CODEX.md
+GHOST.md

@@ -9,7 +9,7 @@ providers you link: no ExpoXR server, no account, no analytics.
 
 | Platform | Folder | What it is | Status |
 |---|---|---|---|
-| Windows | [`windows/`](windows/) | Floating pill and tray app (Electron) | **2.0.0**, see [windows/README.md](windows/README.md) |
+| Windows | [`windows/`](windows/) | Floating pill and tray app (Electron) | **2.1.0**, see [windows/README.md](windows/README.md) |
 | Android | [`android/`](android/) | Phone app with home-screen widgets | planned |
 | Wear OS | [`wearos/`](wearos/) | Tile and complications, fed by the phone | planned |
 

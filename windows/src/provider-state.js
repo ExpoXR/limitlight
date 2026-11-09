@@ -21,7 +21,7 @@ const linked = (prev) => (prev && prev.status !== 'unlinked' ? prev : { ...initi
 
 const succeeded = (prev, r, now) => ({
   status: 'current',
-  data: { plan: r.plan || null, windows: r.windows || [] },
+  data: { plan: r.plan || null, windows: r.windows || [], ...(r.counters ? { counters: r.counters } : {}), ...(r.models ? { models: r.models } : {}) },
   error: null,
   fetchedAt: now,
   dataAt: r.asOf || now,
@@ -41,7 +41,18 @@ const restored = (saved) =>
     ? { status: 'stale', data: saved.data, error: { code: 'cached', message: 'Saved from last run' }, fetchedAt: saved.fetchedAt || null, dataAt: saved.dataAt || null }
     : initial();
 
+// Retry-After is seconds or an HTTP date; anything else (or a past date) means no hint.
+function retryAfterMs(h, now = Date.now()) {
+  if (!h) return undefined;
+  const s = Number(h);
+  if (Number.isFinite(s)) return s > 0 ? s * 1000 : undefined;
+  const t = Date.parse(h);
+  return Number.isFinite(t) && t > now ? t - now : undefined;
+}
+// 429 from any provider, with the server's Retry-After when it sent one.
+const rateLimited = (res) => failure('rate_limited', 'Rate limited', retryAfterMs(res.headers.get('retry-after')));
+
 // Network calls end on the poller's abort or after 10 s, whichever comes first.
 const requestSignal = (signal, ms = 10000) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
 
-module.exports = { CODES, failure, initial, linked, succeeded, failed, unlink, restored, requestSignal };
+module.exports = { CODES, failure, retryAfterMs, rateLimited, initial, linked, succeeded, failed, unlink, restored, requestSignal };

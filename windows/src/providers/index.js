@@ -3,30 +3,34 @@
 //   windows: [{ label, pct|null, resetsAt?, note?, session? }]
 // `session: true` marks the short (5h/daily) window used for the orbit animation + collapsed pill.
 const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { fetchClaude } = require('../claude');
-const { fetchCodexAny } = require('../codex');
+const { fetchClaude, CRED: CLAUDE_CRED } = require('../claude');
+const { fetchCodexAny, AUTH: CODEX_AUTH } = require('../codex');
 const { fetchOpenRouter, isLinked: orLinked } = require('./openrouter');
 const { fetchCopilot, isLinked: cpLinked } = require('./copilot');
-const { fetchGemini, isLinked: gmLinked } = require('./gemini');
+const { fetchGemini, isLinked: gmLinked, CRED: GEMINI_CRED } = require('./gemini');
 const { fetchCursor, isLinked: cuLinked } = require('./cursor');
-
-const home = os.homedir();
+const { fetchHermes, isLinked: heLinked } = require('./hermes');
+const { fetchOllamaApp, isLinked: olLinked } = require('./ollama-app');
 
 // kind: cli (official CLI login) | token (paste token) | apikey (paste key) | local (reads other app's login)
+// local: true = AI app on this PC (shown under Settings > LLMs, not Accounts); it may still use cloud models
+// cli providers: credFile is watched so a finished sign-in shows up without "Re-check"; loginHint is
+// shown when the sign-in terminal opens.
+const PASTE_HINT = 'Finish the sign-in in your browser. If the terminal asks for a code, paste it with Ctrl+V (Windows Terminal) or a right-click (classic console).';
 const PROVIDERS = [
   {
     id: 'claude', name: 'Claude', color: '#e8855a', kind: 'cli', cli: 'claude', loginCmd: 'claude auth login',
     // usage endpoint rate-limits hard: ~1 call / 2 min observed, community reports 5 min still limited
     installUrl: 'https://claude.com/product/claude-code', minSec: 180, tokens: true,
-    isLinked: () => fs.existsSync(path.join(home, '.claude', '.credentials.json')),
+    credFile: CLAUDE_CRED, loginHint: PASTE_HINT,
+    isLinked: () => fs.existsSync(CLAUDE_CRED),
     fetch: (o) => fetchClaude(o),
   },
   {
     id: 'codex', name: 'Codex', color: '#6ee7b7', kind: 'cli', cli: 'codex', loginCmd: 'codex login',
     installUrl: 'https://github.com/openai/codex', minSec: 60, tokens: true, // account usage from the cloud
-    isLinked: () => fs.existsSync(path.join(home, '.codex', 'auth.json')),
+    credFile: CODEX_AUTH, loginHint: PASTE_HINT,
+    isLinked: () => fs.existsSync(CODEX_AUTH),
     fetch: (o) => fetchCodexAny(o),
   },
   {
@@ -43,7 +47,20 @@ const PROVIDERS = [
   {
     id: 'gemini', name: 'Gemini CLI', color: '#38bdf8', kind: 'cli', cli: 'gemini', loginCmd: 'gemini',
     installUrl: 'https://github.com/google-gemini/gemini-cli', minSec: 60, beta: true,
+    credFile: GEMINI_CRED, loginHint: 'In the terminal choose "Login with Google" and finish in your browser, then type /quit.',
     isLinked: gmLinked, fetch: (o) => fetchGemini(o),
+  },
+  {
+    // local token counter, not a quota: shown like an own LLM (counters instead of windows)
+    id: 'hermes', name: 'Hermes Agent', color: '#a3e635', kind: 'local', local: true, minSec: 30, beta: true, perModel: true,
+    help: 'Read from Hermes Agent\'s own session history on this PC (Windows or a running WSL), with every model it uses, local or cloud. Run hermes once, then Detect.',
+    isLinked: heLinked, fetch: () => fetchHermes(),
+  },
+  {
+    // Ollama's own chat window bypasses every proxy: estimated from its chat history (counters, "~")
+    id: 'ollama', name: 'Ollama app', color: '#e5e5ef', kind: 'local', local: true, minSec: 30, beta: true, perModel: true,
+    help: 'Chats in Ollama\'s own window, estimated from its chat history (about 4 characters per token, shown with ~). Other programs that use Ollama: add Ollama under Servers below.',
+    isLinked: olLinked, fetch: () => fetchOllamaApp(),
   },
   {
     id: 'openrouter', name: 'OpenRouter', color: '#f472b6', kind: 'apikey', minSec: 60,

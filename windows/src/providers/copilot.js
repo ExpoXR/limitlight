@@ -1,6 +1,6 @@
 const { execFile } = require('child_process');
 const secrets = require('../secrets');
-const { failure, requestSignal } = require('../provider-state');
+const { failure, requestSignal, rateLimited } = require('../provider-state');
 
 let ghCache = { at: 0, token: null };
 
@@ -34,7 +34,7 @@ async function fetchCopilot({ token, signal } = {}) {
     return failure('offline', 'Offline');
   }
   if (res.status === 401 || res.status === 403 || res.status === 404) return failure('unauthorized', 'Token rejected or no Copilot plan');
-  if (res.status === 429) return failure('rate_limited', 'Rate limited');
+  if (res.status === 429) return rateLimited(res);
   if (!res.ok) return failure('unknown', `HTTP ${res.status}`);
   try {
     const j = await res.json();

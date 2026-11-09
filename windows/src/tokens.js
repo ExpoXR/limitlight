@@ -12,8 +12,8 @@
 // a truncated or replaced file is re-read, deleted files are forgotten, and entries older than
 // the 7-day window plus one day are pruned. Re-running is idempotent; a restart gives the same totals.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const { claudeDir, codexDir } = require('./paths');
 
 const DAY = 86400000;
 const KEEP_MS = 8 * DAY;
@@ -170,7 +170,7 @@ function aggregate(entries, now) {
   return out;
 }
 
-const claudeTokens = makeSource(path.join(os.homedir(), '.claude', 'projects'), 2, claudeLine);
-const codexTokens = makeSource(path.join(os.homedir(), '.codex', 'sessions'), 3, codexLine);
+const claudeTokens = makeSource(path.join(claudeDir, 'projects'), 2, claudeLine);
+const codexTokens = makeSource(path.join(codexDir, 'sessions'), 3, codexLine);
 
 module.exports = { claudeTokens, codexTokens, startOfToday, aggregate, claudeLine, codexLine, indexFile, makeSource };

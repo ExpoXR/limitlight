@@ -14,6 +14,8 @@ telemetry**. It talks to the AI providers you linked, and to nothing else.
 | GitHub Copilot | the key you paste, or `gh auth token` | the token, to ask GitHub for your premium-request quota. |
 | Cursor | `%APPDATA%\Cursor\User\globalStorage\state.vscdb` | Cursor's own login, read from an in-memory copy of the file. |
 | Gemini CLI | `~/.gemini/oauth_creds.json` | the Gemini CLI token, to ask Google for your quota. Never refreshed. |
+| Hermes Agent | `state.db` in `HERMES_HOME`, `%LOCALAPPDATA%\hermes`, `~/.hermes`, and `~/.hermes` in running WSL distros | the token counts and model of each session (`sessions` table), read-only. No message text is read. Nothing is sent anywhere. |
+| Ollama app | `%LOCALAPPDATA%\Ollama\db.sqlite` (or `%APPDATA%`) | only the role, length and time of each chat message, plus the latest model name, read-only. The message text itself is never read into LimitLight. Nothing is sent anywhere. |
 | OpenRouter | the key you paste | the key, to ask OpenRouter for your credits. |
 
 ## Network calls
@@ -27,6 +29,7 @@ telemetry**. It talks to the AI providers you linked, and to nothing else.
 | Gemini CLI | `https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist` and `:retrieveUserQuota` | unofficial (beta) |
 | OpenRouter | `https://openrouter.ai/api/v1/credits`, `/key` | official |
 | Your LLMs | the server address you entered | only your own requests, forwarded |
+| Find local servers | `http://127.0.0.1` ports 11434, 1234, 8080, 8000 (model lists only) | only when you press the button, or when the LLMs tab opens with no LLM; never leaves this PC |
 
 "Unofficial" endpoints are the ones the providers' own tools use. They can change or stop working
 without notice; LimitLight then shows the provider as unavailable and keeps the last numbers.
@@ -38,6 +41,11 @@ you entered and reads the token counts from the answer. Request and response bod
 or logged. The address only listens on this PC; requests from web pages are refused unless you set an
 access token. If the server is not on this PC, your requests (and any API key your app sends) travel
 over the network to it.
+
+**Count every app** (Ollama, optional, asked first) changes one Windows user setting,
+`OLLAMA_HOST=127.0.0.1:11435`, and restarts Ollama. LimitLight then answers on Ollama's usual port.
+Browser requests are passed on with their `Origin` so Ollama's own origin check applies as before.
+Turning it off removes the setting again.
 
 ## What it stores
 
@@ -69,6 +77,8 @@ delete that folder after uninstalling. Unlinking a provider in Settings deletes 
 | GitHub Copilot (beta) | monthly premium requests | 2026-11-06 (fixtures) | internal endpoint |
 | Cursor (beta) | monthly plan usage | 2026-11-06 (fixtures) | session-cookie endpoint |
 | Gemini CLI (beta) | daily quota (lowest bucket) | 2026-11-06 (fixtures) | token not refreshed by LimitLight: run `gemini` once when it expires |
+| Hermes Agent (beta) | tokens today / total | 2026-11-09 (schema v31 docs) | session totals: a session counts for the day it started |
+| Ollama app (beta) | estimated tokens today / total | 2026-11-09 (app schema v19 source) | no token counts stored by Ollama: about 4 characters per token |
 | OpenRouter | credits used | 2026-11-06 (fixtures) | `/credits` needs a management key, otherwise the key's own limit |
 
 "Fixtures" means checked against recorded response shapes, not against a live account on that date.

@@ -65,6 +65,14 @@ test('Claude maps HTTP outcomes to error codes', async (t) => {
   assert.equal((await fetchClaude({ cred: path.join(tmpDir(), 'none.json') })).error.code, 'not_linked');
 });
 
+test('Claude: an expired sign-in fails without spending a rate-limited call', async (t) => {
+  const cred = path.join(tmpDir(), 'cred.json');
+  fs.writeFileSync(cred, JSON.stringify({ claudeAiOauth: { accessToken: 'test-token', expiresAt: NOW - 1 } }));
+  const calls = stubFetch(t);
+  assert.equal((await fetchClaude({ cred, now: NOW })).error.code, 'unauthorized');
+  assert.equal(calls.length, 0);
+});
+
 test('OpenRouter: credits, /key fallback, bad key, offline', async (t) => {
   stubFetch(t,
     { body: fx('openrouter', 'credits.json') },
@@ -107,6 +115,20 @@ test('Gemini: worst bucket wins; expiry and HTTP codes', async (t) => {
   assert.equal((await fetchGemini({ creds, now: NOW })).error.code, 'unauthorized');
   assert.equal((await fetchGemini({ creds: { ...creds, expiry_date: NOW - 1 }, now: NOW })).error.code, 'unauthorized');
   assert.equal((await fetchGemini({ creds: null })).error.code, 'not_linked');
+});
+
+test('429 carries the server\'s Retry-After (seconds or HTTP date) for every provider', async (t) => {
+  const when = new Date(Date.now() + 120000).toUTCString();
+  stubFetch(t,
+    { status: 429, headers: { 'retry-after': '60' } },
+    { status: 429, headers: { 'retry-after': when } },
+    { status: 429 });
+  const creds = { access_token: 'ya29.test' };
+  assert.equal((await fetchGemini({ creds })).error.retryAfterMs, 60000);
+  const hinted = (await fetchCopilot({ token: 'ghp_test' })).error;
+  assert.equal(hinted.code, 'rate_limited');
+  assert.ok(hinted.retryAfterMs > 100000 && hinted.retryAfterMs <= 120000);
+  assert.equal((await fetchCopilot({ token: 'ghp_test' })).error.retryAfterMs, undefined);
 });
 
 test('Cursor: usage percent and codes', async (t) => {

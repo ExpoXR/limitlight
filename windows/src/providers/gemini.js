@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { failure, requestSignal } = require('../provider-state');
+const { failure, requestSignal, rateLimited } = require('../provider-state');
 
 const CRED = path.join(os.homedir(), '.gemini', 'oauth_creds.json');
 const API = 'https://cloudcode-pa.googleapis.com/v1internal';
@@ -24,12 +24,12 @@ async function post(method, token, body, signal) {
 }
 
 // Read-only: never refreshes the token (Gemini CLI does that when you run it).
-const httpFail = (status) =>
-  status === 401 || status === 403
+const httpFail = (res) =>
+  res.status === 401 || res.status === 403
     ? failure('unauthorized', 'Token expired - run gemini once')
-    : status === 429
-      ? failure('rate_limited', 'Rate limited')
-      : failure('unknown', `HTTP ${status}`);
+    : res.status === 429
+      ? rateLimited(res)
+      : failure('unknown', `HTTP ${res.status}`);
 
 async function fetchGemini({ creds: c = creds(), now = Date.now(), signal } = {}) {
   if (!c || !c.access_token) return failure('not_linked', 'Not linked');
@@ -40,7 +40,7 @@ async function fetchGemini({ creds: c = creds(), now = Date.now(), signal } = {}
   } catch {
     return failure('offline', 'Offline');
   }
-  if (!la.ok) return httpFail(la.status);
+  if (!la.ok) return httpFail(la);
   try {
     const lj = await la.json();
     const cp = lj.cloudaicompanionProject;
@@ -50,7 +50,7 @@ async function fetchGemini({ creds: c = creds(), now = Date.now(), signal } = {}
     } catch {
       return failure('offline', 'Offline');
     }
-    if (!q.ok) return httpFail(q.status);
+    if (!q.ok) return httpFail(q);
     const buckets = ((await q.json()).buckets || []).filter((b) => typeof b.remainingFraction === 'number');
     if (!buckets.length) return failure('invalid_response', 'No quota data');
     const worst = buckets.reduce((a, b) => (b.remainingFraction < a.remainingFraction ? b : a));
@@ -64,4 +64,4 @@ async function fetchGemini({ creds: c = creds(), now = Date.now(), signal } = {}
   }
 }
 
-module.exports = { fetchGemini, isLinked: () => !!(creds() && creds().access_token) };
+module.exports = { CRED, fetchGemini, isLinked: () => !!creds()?.access_token };

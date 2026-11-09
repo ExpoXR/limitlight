@@ -25,7 +25,7 @@ test('proxy forwards unchanged, counts usage, and cancels upstream when the clie
       req.on('data', (c) => (body += c));
       req.on('end', () => {
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ echo: body, usage: { prompt_tokens: 3, completion_tokens: 4 } }));
+        res.end(JSON.stringify({ echo: body, model: 'llama3.2', usage: { prompt_tokens: 3, completion_tokens: 4 } }));
       });
       return;
     }
@@ -49,6 +49,8 @@ test('proxy forwards unchanged, counts usage, and cancels upstream when the clie
   assert.equal((await res.json()).echo, 'hello');
   await sleep(20);
   assert.equal(llm.stats('llm:test').total, 7);
+  const [m] = llm.stats('llm:test').models; // per model, as reported, with its own today and total
+  assert.deepEqual([m.name, m.today, m.total, m.totalIn, m.totalOut, m.totalEst], ['llama3.2', 7, 7, 3, 4, false]);
 
   const ac = new AbortController();
   const streamRes = await fetch(`http://127.0.0.1:${port}/stream`, { signal: ac.signal });

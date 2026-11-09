@@ -1,10 +1,11 @@
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const { failure, requestSignal } = require('./provider-state');
+const { failure, requestSignal, rateLimited } = require('./provider-state');
 
-const ROOT = path.join(os.homedir(), '.codex', 'sessions');
-const AUTH = path.join(os.homedir(), '.codex', 'auth.json');
+const { codexDir } = require('./paths');
+
+const ROOT = path.join(codexDir, 'sessions');
+const AUTH = path.join(codexDir, 'auth.json');
 // Same endpoint the Codex CLI reads for its own /status. Unofficial: shape may change.
 const USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage';
 const LOCAL_FRESH_MS = 15 * 60000;
@@ -155,7 +156,7 @@ async function fetchCodexCloud({ auth = AUTH, signal, now = Date.now() } = {}) {
     return failure('offline', 'Offline');
   }
   if (res.status === 401 || res.status === 403) return failure('unauthorized', 'Login expired - run Codex once');
-  if (res.status === 429) return failure('rate_limited', 'Rate limited', Number(res.headers.get('retry-after')) * 1000 || undefined);
+  if (res.status === 429) return rateLimited(res);
   if (!res.ok) return failure('unknown', `HTTP ${res.status}`);
   try {
     return parseCloudUsage(await res.json(), now);
@@ -176,4 +177,4 @@ async function fetchCodexAny({ signal, auth, root = ROOT, now = Date.now() } = {
   return cloud;
 }
 
-module.exports = { fetchCodex, fetchCodexCloud, fetchCodexAny, parseCloudUsage, lastRateLimits };
+module.exports = { AUTH, fetchCodex, fetchCodexCloud, fetchCodexAny, parseCloudUsage, lastRateLimits };

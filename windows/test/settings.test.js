@@ -41,8 +41,24 @@ test('invalid LLM rows are dropped, valid rows normalised', () => {
 
 test('provider colours must be #rrggbb; enabled defaults true', () => {
   const s = sanitize({ ...defaults, providers: { claude: { color: '#ABCDEF', enabled: false }, codex: { color: 'blue' } } });
-  assert.deepEqual(s.providers.claude, { color: '#ABCDEF', enabled: false });
-  assert.deepEqual(s.providers.codex, { color: undefined, enabled: true });
+  assert.deepEqual(s.providers.claude, { color: '#ABCDEF', enabled: false, models: {}, group: false });
+  assert.deepEqual(s.providers.codex, { color: undefined, enabled: true, models: {}, group: false });
+});
+
+test('tracked models: { name: { color } }, bad colours fall back, junk dropped, at most 50', () => {
+  const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`m${i}`, { color: '#000000' }]));
+  const s = sanitize({ ...defaults, providers: { ollama: { models: { 'qwen3:4b': { color: '#34D399' }, bad: { color: 'red' } } } }, llms: [{ id: 'llm:a', baseUrl: 'http://localhost:11434', port: 8801, models: many }] });
+  assert.deepEqual(s.providers.ollama.models, { 'qwen3:4b': { color: '#34D399' }, bad: { color: '#fbbf24' } });
+  assert.equal(Object.keys(s.llms[0].models).length, 50);
+  assert.deepEqual(sanitize({ ...defaults, llms: [{ id: 'llm:b', baseUrl: 'http://x', port: 1, models: ['x'] }] }).llms[0].models, {});
+});
+
+test('display: ticked models replace their source; grouped or nothing ticked shows the source alone', () => {
+  const { displayMode } = require('../src/settings');
+  assert.equal(displayMode({ models: { a: { color: '#000000' } } }), 'models');
+  assert.equal(displayMode({ models: { a: { color: '#000000' } }, group: true }), 'source');
+  assert.equal(displayMode({ models: {} }), 'source');
+  assert.equal(displayMode(undefined), 'source');
 });
 
 test('island corner radius: default 20, whole px, clamped to 0-24', () => {

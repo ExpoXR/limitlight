@@ -2,7 +2,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { log } = require('../log');
-const { failure, requestSignal } = require('../provider-state');
+const { failure, requestSignal, rateLimited } = require('../provider-state');
 
 const DB = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Cursor', 'User', 'globalStorage', 'state.vscdb');
 let cache = { sig: '', token: null };
@@ -64,7 +64,7 @@ async function fetchCursor({ token, signal } = {}) {
     return failure('offline', 'Offline');
   }
   if (res.status === 401 || res.status === 403) return failure('unauthorized', 'Open Cursor to sign in again');
-  if (res.status === 429) return failure('rate_limited', 'Rate limited');
+  if (res.status === 429) return rateLimited(res);
   if (!res.ok) return failure('unknown', `HTTP ${res.status}`);
   try {
     const j = await res.json();

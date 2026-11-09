@@ -54,6 +54,12 @@ test('account and LLM payloads are shape-checked and length-capped', () => {
   assert.doesNotThrow(() => check(LLM_NEW, { name: 'Ollama', baseUrl: 'http://localhost:11434' }));
   assert.throws(() => check(LLM_NEW, { name: 'x'.repeat(101), baseUrl: 'http://x' }));
   assert.throws(() => check(LLM_NEW, { baseUrl: 'http://x', port: 8801 })); // port is chosen by the app
+  assert.doesNotThrow(() => check(LLM_NEW, { name: 'Ollama', baseUrl: 'http://localhost:11434', color: '#34d399' }));
+  assert.throws(() => check(LLM_NEW, { baseUrl: 'http://x', color: 'red' })); // colour from the picker: hex only
+  assert.doesNotThrow(() => check(LLM_PATCH, { models: { 'qwen3:4b': { color: '#34d399' }, 'llama3.2:latest': { color: '#fb7185' } } }));
+  assert.throws(() => check(LLM_PATCH, { models: { 'qwen3:4b': { color: 'red' } } }));
+  assert.throws(() => check(PROVIDER_PATCH, { models: { ['x'.repeat(101)]: { color: '#000000' } } }));
+  assert.throws(() => check(PROVIDER_PATCH, { models: ['qwen3:4b'] }));
   assert.throws(() => check(LLM_PATCH, { id: 'llm:other' }));
   assert.throws(() => check(v.str(4096), 'k'.repeat(4097)));
 });

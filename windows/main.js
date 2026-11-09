@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Tray, Menu, screen, globalShortcut, ipcMain, nativeImage, shell, powerMonitor } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
@@ -9,6 +10,7 @@ const { lastLocalActivity, RECENT_MS } = require('./src/activity');
 const llm = require('./src/llm');
 const { claudeTokens, codexTokens, startOfToday } = require('./src/tokens');
 const accounts = require('./src/accounts');
+const ollama = require('./src/ollama');
 const { log, logPath, redact, clear: logClear } = require('./src/log');
 const backoff = require('./src/backoff');
 const { migrateLegacy } = require('./src/migrate');
@@ -237,13 +239,36 @@ function ordered(list) {
   return [...list].sort((a, b) => rank(a.id) - rank(b.id));
 }
 
+// Models tracked on their own (Settings): one pill entry each, right after their source, id "source#model".
+const ZERO = { today: 0, todayIn: 0, todayOut: 0, total: 0, totalIn: 0, totalOut: 0 };
+function modelEntries(sourceId, sourceName, tracked, byName) {
+  return Object.entries(tracked || {}).map(([name, t]) => ({
+    id: `${sourceId}#${name}`, name, plan: sourceName, color: t.color, llm: true, status: 'current', error: null, counters: byName[name] || ZERO,
+  }));
+}
+const llmModels = (l) => modelEntries(l.id, l.name, l.models, Object.fromEntries(llm.stats(l.id).models.map((m) => [m.name, m])));
+const providerModels = (p) => modelEntries(p.id, p.name, cfgOf(p).models, (states[p.id] && states[p.id].data && states[p.id].data.models) || {});
+// One rule for every source with models (Ollama app, Hermes, each server), "Show on pill" on:
+//   grouped        -> the source alone, all its models added up
+//   models ticked  -> only those models, each its own entry (the source itself is not shown)
+//   nothing ticked -> the source alone
+function withModels(list) {
+  const s = settings.load();
+  return list.flatMap((e) => {
+    const l = s.llms.find((x) => x.id === e.id);
+    const cfg = l || (byId[e.id] ? cfgOf(byId[e.id]) : null);
+    if (settings.displayMode(cfg) === 'source') return [e];
+    return l ? llmModels(l) : providerModels(byId[e.id]);
+  });
+}
+
 function buildState() {
   const mk = mockState();
   if (mk) return mk;
   const shown = PROVIDERS.filter((p) => states[p.id] && states[p.id].status !== 'unlinked' && cfgOf(p).enabled !== false);
   const llms = llmEntries();
-  return {
-    providers: ordered([...shown.map((p) => {
+  const active = activeIds(shown, llms);
+  const providers = withModels([...shown.map((p) => {
       const s = states[p.id];
       return {
         id: p.id,
@@ -255,9 +280,14 @@ function buildState() {
         plan: s.data ? s.data.plan : null,
         windows: s.data ? s.data.windows : [],
         tokens: p.tokens ? tokensState[p.id] || null : null,
+        // token counters (Hermes): drawn like an own LLM
+        ...(s.data && s.data.counters ? { llm: true, counters: s.data.counters } : {}),
       };
-    }), ...llms]),
-    active: activeIds(shown, llms),
+    }), ...llms]);
+  return {
+    providers: ordered(providers),
+    // a tracked model lights up with its source (no per-model activity signal)
+    active: providers.filter((e) => active.includes(e.id.split('#')[0])).map((e) => e.id),
     updatedAt: Date.now(),
   };
 }
@@ -384,6 +414,16 @@ function startPollers(cached = {}) {
     const last = cached[p.id] && cached[p.id].fetchedAt;
     const interval = Math.max(Math.max(settings.load().refreshSec, p.minSec) * 1000, backoff.floor(p.id));
     pollers[p.id].start(Math.max(0, last ? last + interval - now : 0, backoff.remaining(p.id)));
+    // CLI sign-in (or sign-out) shows up within seconds, without "Re-check". The CLIs also rewrite the
+    // file on every token refresh: while the numbers are current, those wait for minSec, so they
+    // never beat the provider's floor. A running backoff still holds any request back (pollOnce).
+    if (p.credFile) {
+      fs.watchFile(p.credFile, { interval: 3000 }, (cur, prev) => {
+        const s = states[p.id];
+        const due = !cur.mtimeMs || !s || s.status !== 'current' || Date.now() - (s.fetchedAt || 0) > p.minSec * 1000;
+        if (cur.mtimeMs !== prev.mtimeMs && due) pollers[p.id].refresh();
+      });
+    }
   }
 }
 
@@ -504,7 +544,7 @@ handle(fromSettings, 'get-diagnostics', () => {
         const u = new URL(l.baseUrl);
         upstream = `${u.protocol}//${/^(localhost|127\.|\[::1\])/.test(u.host) ? 'local' : 'remote'}`;
       } catch {}
-      return { port: l.port, enabled: l.enabled, upstream, error: llm.status(l.id).error || null };
+      return { port: l.port, enabled: l.enabled, upstream, takeover: !!l.takeover, error: llm.status(l.id).error || null };
     }),
     generatedAt: new Date(now).toISOString(),
   };
@@ -519,6 +559,7 @@ handle(fromSettings, 'get-settings', () => {
     selected: cur.id,
     version: app.getVersion(),
     defaults: settings.defaults,
+    llmPalette: LLM_PALETTE,
     recovered: settings.wasRecovered(),
   };
 });
@@ -560,6 +601,8 @@ handle(fromSettings, 'update-provider', (_e, id, patch) => {
   const next = { ...cur };
   if (patch.color) next.color = patch.color;
   if (patch.enabled !== undefined) next.enabled = !!patch.enabled;
+  if (patch.models) next.models = patch.models;
+  if (patch.group !== undefined) next.group = !!patch.group;
   settings.save({ providers: { ...settings.load().providers, [id]: next } });
   push();
   return true;
@@ -585,16 +628,68 @@ handle(fromSettings, 'clear-secret', async (_e, id) => {
 });
 const llmList = () => settings.load().llms;
 const tokenKey = (id) => `llm-token:${id}`;
-const llmView = (l) => ({ ...l, ...llm.status(l.id), stats: llm.stats(l.id), token: l.requireToken ? secrets.get(tokenKey(l.id)) : null });
+const llmView = (l) => ({
+  ...l,
+  ...llm.status(l.id),
+  stats: llm.stats(l.id),
+  token: l.requireToken ? secrets.get(tokenKey(l.id)) : null,
+  canTakeover: ollama.installed() && (l.takeover || ollama.isUsual(l.baseUrl)),
+});
+// Same server: loopback hosts (localhost, 127.0.0.1, ::1) are one machine. Pure.
+function sameServer(a, b) {
+  try {
+    const [x, y] = [new URL(a), new URL(b)];
+    const lo = (u) => /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname);
+    return lo(x) && lo(y) ? x.port === y.port : x.origin === y.origin;
+  } catch {
+    return false;
+  }
+}
 function llmApply() {
   llm.limits.idleMs = settings.load().llmIdleSec * 1000;
   llm.sync(llmList().map((l) => ({ ...l, token: l.requireToken ? secrets.get(tokenKey(l.id)) : null })));
   push();
 }
+// Default colours for new LLMs, in turn; the Add form offers the next one and the user may change it.
+const LLM_PALETTE = ['#fbbf24', '#fb7185', '#34d399', '#818cf8', '#22d3ee'];
 const REMOTE_WARNING = 'This server is not on this PC: your requests (and any API key your app sends) travel over the network to it.';
 handle(fromSettings, 'get-llms', () => llmList().map(llmView));
+// Models installed on a source's server: an LLM entry's own server, or local Ollama for the Ollama app
+// (where "count every app" moved it, if it did).
+handle(fromSettings, 'list-models', async (_e, sourceId) => {
+  check(v.str(200), sourceId, 'source');
+  if (sourceId === 'ollama') {
+    const moved = llmList().find((l) => l.takeover);
+    return llm.listModels(moved ? moved.baseUrl : `http://127.0.0.1:${ollama.USUAL_PORT}`);
+  }
+  if (byId[sourceId]) return []; // other apps (Hermes): their models come from what they used
+  const l = llmList().find((x) => x.id === llmId(sourceId));
+  return l ? llm.listModels(l.baseUrl) : [];
+});
+// Local servers and their models (loopback only), marked when an LLM entry already uses them.
+handle(fromSettings, 'llm-detect', async () =>
+  (await llm.detect(llmList().map((l) => l.port))).map((s) => ({ ...s, added: llmList().some((l) => sameServer(l.baseUrl, s.baseUrl) || (l.takeover && s.name === 'Ollama')) })));
+// "Count every app" (Ollama only): see src/ollama.js. Changes the user's OLLAMA_HOST and restarts Ollama.
+handle(fromSettings, 'llm-takeover', async (_e, id, on) => {
+  llmId(id);
+  check(v.bool, on, 'switch');
+  const l = llmList().find((x) => x.id === id);
+  if (!l || !!l.takeover === on) return { ok: true };
+  if (!ollama.installed()) return { ok: false, error: 'This needs the Ollama app installed on this PC.' };
+  if (on && !ollama.isUsual(l.baseUrl)) return { ok: false, error: 'Only for Ollama on its usual address, http://localhost:11434.' };
+  if (on && ollama.foreignHost()) return { ok: false, error: `Ollama already has its own address (OLLAMA_HOST=${ollama.foreignHost()}). LimitLight leaves it alone.` };
+  if (on && llmList().some((x) => x.port === ollama.USUAL_PORT)) return { ok: false, error: `Another LLM already uses port ${ollama.USUAL_PORT}.` };
+  const port = on ? ollama.USUAL_PORT : await llm.freePort(8801, new Set(llmList().map((x) => x.port).filter((p) => p !== l.port)));
+  const patch = on ? { baseUrl: ollama.MOVED_URL, port, takeover: true } : { baseUrl: `http://localhost:${ollama.USUAL_PORT}`, port, takeover: false };
+  const r = await ollama.move(on, () => {
+    settings.save({ llms: llmList().map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+    llmApply();
+  });
+  log('[ollama] count every app', on ? 'on' : 'off', r.ok ? 'ok' : r.error);
+  return r;
+});
 handle(fromSettings, 'llm-add', async (_e, body) => {
-  const { name, baseUrl } = check(LLM_NEW, body, 'LLM');
+  const { name, baseUrl, color, models } = check(LLM_NEW, body, 'LLM');
   const list = llmList();
   const taken = new Set(list.map((l) => l.port));
   const port = await llm.freePort(8801, taken);
@@ -606,13 +701,14 @@ handle(fromSettings, 'llm-add', async (_e, body) => {
     name: String(name || '').trim().slice(0, 40) || 'My LLM',
     baseUrl: v.baseUrl,
     port,
-    color: ['#fbbf24', '#fb7185', '#34d399', '#818cf8', '#22d3ee'][list.length % 5],
+    color: color || LLM_PALETTE[list.length % LLM_PALETTE.length],
     enabled: true,
     requireToken: false,
+    models: models || {},
   };
   settings.save({ llms: [...list, l] });
   llmApply();
-  return { ok: true, warning: v.remote ? REMOTE_WARNING : null };
+  return { ok: true, id: l.id, warning: v.remote ? REMOTE_WARNING : null };
 });
 handle(fromSettings, 'llm-update', (_e, id, patch) => {
   llmId(id);
@@ -631,6 +727,8 @@ handle(fromSettings, 'llm-update', (_e, id, patch) => {
     }
     if (typeof patch.color === 'string') n.color = patch.color;
     if (patch.enabled !== undefined) n.enabled = !!patch.enabled;
+    if (patch.models) n.models = patch.models;
+    if (patch.group !== undefined) n.group = !!patch.group;
     return n;
   });
   if (!result.ok) return result;
@@ -656,12 +754,20 @@ handle(fromSettings, 'llm-token', (_e, id, on) => {
 });
 // Remove with a 10 s undo window: the proxy stops at once, the counters go when the window closes.
 const removedLlms = new Map(); // id -> { config, timer }
-handle(fromSettings, 'llm-remove', (_e, id) => {
+handle(fromSettings, 'llm-remove', async (_e, id) => {
   llmId(id);
-  const config = llmList().find((l) => l.id === id);
+  let config = llmList().find((l) => l.id === id);
   if (!config) return { ok: false };
-  settings.save({ llms: llmList().filter((l) => l.id !== id) });
-  llmApply();
+  const drop = () => {
+    settings.save({ llms: llmList().filter((l) => l.id !== id) });
+    llmApply();
+  };
+  if (config.takeover) {
+    // Ollama goes back to its usual port first, or every app would lose it; undo re-adds a plain entry
+    const port = await llm.freePort(8801, new Set(llmList().map((x) => x.port)));
+    config = { ...config, baseUrl: `http://localhost:${ollama.USUAL_PORT}`, port, takeover: false };
+    await ollama.move(false, drop);
+  } else drop();
   const timer = setTimeout(() => {
     removedLlms.delete(id);
     llm.dropUsage(id);
@@ -819,6 +925,7 @@ app.whenReady().then(() => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  PROVIDERS.forEach((p) => p.credFile && fs.unwatchFile(p.credFile));
   Object.values(pollers).forEach((x) => x.stop());
   saveCache();
   llm.flush();

@@ -19,8 +19,8 @@ const defaults = {
   order: [], // pill order: provider / LLM ids; unlisted ones follow in default order
   maxVisible: 6, // collapsed pill shows at most this many, then "+N"
   onboarding: { step: 0, dismissedAt: null }, // first-run setup progress until firstRunDone
-  providers: {}, // id -> { color, enabled }
-  llms: [], // [{ id, name, baseUrl, port, color, enabled }]
+  providers: {}, // id -> { color, enabled, models? }
+  llms: [], // [{ id, name, baseUrl, port, color, enabled, models? }]
 };
 let cache = null;
 let recovered = false; // settings came from the backup file (main file missing or corrupt)
@@ -31,6 +31,14 @@ function file() {
 
 const clamp = (n, lo, hi, d) => (Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d);
 const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c) ? c : d);
+// Models tracked as their own pill entries: { name: { color } }, at most 50.
+const models = (m) =>
+  Object.fromEntries(
+    Object.entries(m && typeof m === 'object' && !Array.isArray(m) ? m : {})
+      .filter(([k]) => k && k.length <= 100)
+      .slice(0, 50)
+      .map(([k, v]) => [k, { color: hex(v && v.color, '#fbbf24') }])
+  );
 
 // warn < crit, both 1-100; an inconsistent pair falls back to the defaults
 function thresholds(s) {
@@ -43,7 +51,7 @@ function sanitize(s) {
   const g = s.glass || {};
   const providers = {};
   for (const [id, v] of Object.entries(s.providers || {})) {
-    providers[id] = { color: v && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color : undefined, enabled: !v || v.enabled !== false };
+    providers[id] = { color: v && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color : undefined, enabled: !v || v.enabled !== false, models: models(v && v.models), group: !!(v && v.group === true) };
   }
   const llms = (Array.isArray(s.llms) ? s.llms : [])
     .filter((l) => l && typeof l.id === 'string' && /^https?:\/\//i.test(l.baseUrl || '') && Number.isInteger(l.port))
@@ -55,6 +63,9 @@ function sanitize(s) {
       color: hex(l.color, '#fbbf24'),
       enabled: l.enabled !== false,
       requireToken: l.requireToken === true,
+      takeover: l.takeover === true, // "count every app": Ollama moved, this proxy on 11434 (src/ollama.js)
+      models: models(l.models),
+      group: l.group === true, // one entry for all its models instead of the ticked ones
     }));
   return {
     ...s,
@@ -100,4 +111,8 @@ function save(patch) {
   return cache;
 }
 
-module.exports = { load, save, defaults, sanitize, wasRecovered: () => recovered };
+// How a source with models shows on the pill: 'models' (only the ticked ones, each its own entry) or
+// 'source' (one entry; all models added up when grouped, or nothing ticked). Pure.
+const displayMode = (cfg) => (cfg && !cfg.group && Object.keys(cfg.models || {}).length ? 'models' : 'source');
+
+module.exports = { load, save, defaults, sanitize, displayMode, wasRecovered: () => recovered };

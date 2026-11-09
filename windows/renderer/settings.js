@@ -29,7 +29,11 @@ function fmtIn(t) {
 const fmtN = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n || 0));
 const fmtSec = (s) => (s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`);
 // Keyboard focus inside a list means the user is editing: don't rebuild it under them.
-const editing = (box) => box.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+// (A focused checkbox is not typing: lists may refresh after a toggle.)
+const editing = (box) => {
+  const a = document.activeElement;
+  return box.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio)$/.test(a.type);
+};
 
 let toastTimer = null;
 function toast(msg, { action, onAction, warn = false, ms = 2500 } = {}) {
@@ -104,7 +108,10 @@ tabs.forEach((t, i) => {
 });
 function onShow(id) {
   if (id === 'accounts') loadAccounts();
-  if (id === 'llms') loadLlms();
+  if (id === 'llms') {
+    loadLocalApps();
+    loadLlms();
+  }
   if (id === 'display') drawMap();
   if (id === 'refresh') loadSchedule();
   if (id === 'appearance') loadOrder();
@@ -158,10 +165,13 @@ async function fillSummary() {
   const dl = $('summary');
   dl.textContent = '';
   const cur = S.displays.find((d) => d.id === S.selected);
-  const acc = (await api.getAccounts()).filter((a) => a.state !== 'unlinked').map((a) => a.name);
+  const linked = (await api.getAccounts()).filter((a) => a.state !== 'unlinked');
+  const acc = linked.filter((a) => !a.local).map((a) => a.name);
+  const apps = linked.filter((a) => a.local).map((a) => a.name);
   for (const [k, v] of [
     ['Screen', cur ? `Display ${cur.index}${cur.primary ? ' (primary)' : ''}` : 'Primary display'],
     ['Linked accounts', acc.length ? acc.join(', ') : 'None yet - link them any time in Settings > Accounts'],
+    ['Apps on this PC', apps.length ? apps.join(', ') : 'None found - see Settings > LLMs'],
     ['Theme', S.theme === 'light' ? 'Light' : 'Dark'],
     ['Start with Windows', S.autostart ? 'Yes' : 'No'],
   ]) dl.append(mk('dt', null, k), mk('dd', null, v));
@@ -343,7 +353,10 @@ $('maxvis').onchange = () => {
 async function loadOrder() {
   const box = $('order');
   const [acc, llms] = await Promise.all([api.getAccounts(), api.getLlms()]);
-  const items = [...acc.filter((a) => a.state !== 'unlinked').map((a) => ({ id: a.id, name: a.name, color: a.color })), ...llms.map((l) => ({ id: l.id, name: l.name, color: l.color }))];
+  // same rule as the pill (settings.displayMode): ticked models replace their source unless grouped
+  const entries = (x) =>
+    !x.group && Object.keys(x.models || {}).length ? Object.entries(x.models).map(([n, t]) => ({ id: `${x.id}#${n}`, name: n, color: t.color })) : [{ id: x.id, name: x.name, color: x.color }];
+  const items = [...acc.filter((a) => a.state !== 'unlinked').flatMap(entries), ...llms.flatMap(entries)];
   const rank = (id) => (S.order.includes(id) ? S.order.indexOf(id) : 1000 + items.findIndex((x) => x.id === id));
   items.sort((a, b) => rank(a.id) - rank(b.id));
   box.textContent = '';
@@ -390,125 +403,239 @@ function badge(a) {
   return B('Temporarily unavailable', 'warning');
 }
 
+// Cloud accounts (Accounts tab) and apps on this PC (LLMs tab) use the same card.
 async function loadAccounts() {
   const box = $('acc');
   if (editing(box)) return;
-  const list = await api.getAccounts();
+  const list = (await api.getAccounts()).filter((a) => !a.local);
   box.textContent = '';
-  for (const a of list) {
-    const card = mk('div', 'ex-card');
-    const top = mk('div', 'card-top');
+  for (const a of list) box.append(accountCard(a, loadAccounts));
+}
+async function loadLocalApps() {
+  const box = $('localapps');
+  if (editing(box)) return;
+  const list = (await api.getAccounts()).filter((a) => a.local);
+  box.textContent = '';
+  for (const a of list) box.append(accountCard(a, loadLocalApps));
+}
 
-    const color = mk('input');
-    color.type = 'color';
-    color.value = a.color;
-    color.setAttribute('aria-label', `${a.name} color on the pill`);
-    color.onchange = async () => {
-      await api.updateProvider(a.id, { color: color.value });
+function accountCard(a, reload) {
+  const card = mk('div', 'ex-card');
+  const top = mk('div', 'card-top');
+
+  const color = mk('input');
+  color.type = 'color';
+  color.value = a.color;
+  color.setAttribute('aria-label', `${a.name} color on the pill`);
+  color.onchange = async () => {
+    await api.updateProvider(a.id, { color: color.value });
+    saved();
+  };
+
+  const txt = mk('div', 'txt');
+  const name = mk('div', 'name', a.name + ' ');
+  if (a.beta) name.append(mk('span', 'ex-badge beta', 'Beta'));
+  const det = [a.detail];
+  if (a.kind === 'cli' && !a.cliFound) det.push('CLI not found');
+  if (a.state !== 'unlinked') det.push(`last success ${fmtAgo(a.dataAt)}`);
+  txt.append(name, mk('div', 'det', det.join(' - ')));
+  top.append(color, txt, badge(a));
+
+  if (a.state !== 'unlinked') {
+    const show = mk('label', 'show');
+    const cb = mk('input');
+    cb.type = 'checkbox';
+    cb.checked = a.enabled;
+    cb.onchange = async () => {
+      await api.updateProvider(a.id, { enabled: cb.checked });
       saved();
+      reload();
     };
-
-    const txt = mk('div', 'txt');
-    const name = mk('div', 'name', a.name + ' ');
-    if (a.beta) name.append(mk('span', 'ex-badge beta', 'Beta'));
-    const det = [a.detail];
-    if (a.kind === 'cli' && !a.cliFound) det.push('CLI not found');
-    if (a.state !== 'unlinked') det.push(`last success ${fmtAgo(a.dataAt)}`);
-    txt.append(name, mk('div', 'det', det.join(' - ')));
-    top.append(color, txt, badge(a));
-
-    if (a.state !== 'unlinked') {
-      const show = mk('label', 'show');
-      const cb = mk('input');
-      cb.type = 'checkbox';
-      cb.checked = a.enabled;
-      cb.onchange = async () => {
-        await api.updateProvider(a.id, { enabled: cb.checked });
-        saved();
-        loadAccounts();
-      };
-      show.append(cb, document.createTextNode('Show on pill'));
-      top.append(show);
-    }
-
-    if (a.kind === 'cli') {
-      const label = !a.cliFound ? 'Install' : a.state === 'linked' ? 'Re-link' : a.state === 'attention' ? 'Sign in again' : 'Link';
-      const b = button(label, a.state === 'linked' ? 'ex-button ex-button--secondary ex-button--sm' : 'ex-button ex-button--sm');
-      b.onclick = async () => {
-        await api.connect(a.id);
-        toast(a.cliFound ? 'A terminal opened for the sign-in. Press "Re-check status" when you are done.' : 'Opened the install page.', { ms: 5000 });
-      };
-      top.append(b);
-    } else if (a.kind === 'local') {
-      const b = button('Detect');
-      b.onclick = () => busy(b, 'Checking...', async () => {
-        await api.recheck();
-        await loadAccounts();
-      });
-      top.append(b);
-    } else if (a.hasSecret) {
-      const b = button('Unlink');
-      b.onclick = async () => {
-        const ok = await confirmAction(`Unlink ${a.name}?`, `The saved key is deleted from this PC and ${a.name} disappears from the pill. Your ${a.name} account itself is not changed; you can paste the key again any time.`, 'Unlink');
-        if (!ok) return;
-        await busy(b, 'Unlinking...', () => api.clearSecret(a.id));
-        toast(`${a.name} unlinked`);
-        loadAccounts();
-      };
-      top.append(b);
-    }
-    card.append(top);
-    if (a.tokens && a.state !== 'unlinked') {
-      // W4 breakdown: processed includes prompt-cache reads, new leaves them out
-      const t = a.tokens;
-      const meta = mk('div', 'meta');
-      for (const [k, v] of [
-        ['Today ', `${fmtN(t.today)} processed, ${fmtN(t.todayNew)} new`],
-        ['Last 7 days ', `${fmtN(t.week)} processed, ${fmtN(t.weekNew)} new`],
-      ]) {
-        const sp = mk('span', null, k);
-        sp.append(mk('b', null, v));
-        meta.append(sp);
-      }
-      meta.append(mk('span', null, 'tokens from this PC\u2019s logs; cache reads count as processed only'));
-      card.append(meta);
-    }
-
-    if ((a.kind === 'token' || a.kind === 'apikey') && !a.hasSecret) {
-      const row = mk('div', 'card-row');
-      const inp = mk('input', 'ex-field');
-      inp.type = 'password';
-      inp.placeholder = a.placeholder || 'Paste key';
-      inp.autocomplete = 'off';
-      inp.setAttribute('aria-label', `${a.name} key`);
-      const err = mk('p', 'ex-error');
-      err.id = `err-${a.id}`;
-      inp.setAttribute('aria-describedby', err.id);
-      const save = button('Link', 'ex-button ex-button--sm');
-      save.onclick = () => busy(save, 'Checking...', async () => {
-        const r = await api.setSecret(a.id, inp.value);
-        if (r.ok) {
-          toast(`${a.name} linked`);
-          inp.blur();
-          return loadAccounts();
-        }
-        err.textContent = r.error || 'Failed';
-        inp.setAttribute('aria-invalid', 'true');
-      });
-      inp.onkeydown = (e) => e.key === 'Enter' && save.click();
-      row.append(inp, save);
-      card.append(row, err);
-    }
-    if (a.help && a.state !== 'linked') card.append(mk('p', 'ex-helper', a.help));
-    box.append(card);
+    show.append(cb, document.createTextNode('Show on pill'));
+    top.append(show);
   }
+
+  if (a.kind === 'cli') {
+    const label = !a.cliFound ? 'Install' : a.state === 'linked' ? 'Re-link' : a.state === 'attention' ? 'Sign in again' : 'Link';
+    const b = button(label, a.state === 'linked' ? 'ex-button ex-button--secondary ex-button--sm' : 'ex-button ex-button--sm');
+    b.onclick = async () => {
+      const r = await api.connect(a.id);
+      if (r && r.error) return toast(`Could not open a terminal: ${r.error}`, { warn: true, ms: 8000 });
+      toast(r && r.opened === 'install' ? 'Opened the install page. Install it, then press Link again.' : `A terminal opened. ${a.loginHint || ''}`, { ms: 12000 });
+    };
+    top.append(b);
+  } else if (a.kind === 'local') {
+    const b = button('Detect');
+    b.onclick = () => busy(b, 'Checking...', async () => {
+      await api.recheck();
+      await reload();
+    });
+    top.append(b);
+  } else if (a.hasSecret) {
+    const b = button('Unlink');
+    b.onclick = async () => {
+      const ok = await confirmAction(`Unlink ${a.name}?`, `The saved key is deleted from this PC and ${a.name} disappears from the pill. Your ${a.name} account itself is not changed; you can paste the key again any time.`, 'Unlink');
+      if (!ok) return;
+      await busy(b, 'Unlinking...', () => api.clearSecret(a.id));
+      toast(`${a.name} unlinked`);
+      reload();
+    };
+    top.append(b);
+  }
+  card.append(top);
+  if (a.tokens && a.state !== 'unlinked') {
+    // W4 breakdown: processed includes prompt-cache reads, new leaves them out
+    const t = a.tokens;
+    const meta = mk('div', 'meta');
+    for (const [k, v] of [
+      ['Today ', `${fmtN(t.today)} processed, ${fmtN(t.todayNew)} new`],
+      ['Last 7 days ', `${fmtN(t.week)} processed, ${fmtN(t.weekNew)} new`],
+    ]) {
+      const sp = mk('span', null, k);
+      sp.append(mk('b', null, v));
+      meta.append(sp);
+    }
+    meta.append(mk('span', null, 'tokens from this PC\u2019s logs; cache reads count as processed only'));
+    card.append(meta);
+  }
+
+  if ((a.kind === 'token' || a.kind === 'apikey') && !a.hasSecret) {
+    const row = mk('div', 'card-row');
+    const inp = mk('input', 'ex-field');
+    inp.type = 'password';
+    inp.placeholder = a.placeholder || 'Paste key';
+    inp.autocomplete = 'off';
+    inp.setAttribute('aria-label', `${a.name} key`);
+    const err = mk('p', 'ex-error');
+    err.id = `err-${a.id}`;
+    inp.setAttribute('aria-describedby', err.id);
+    const save = button('Link', 'ex-button ex-button--sm');
+    save.onclick = () => busy(save, 'Checking...', async () => {
+      const r = await api.setSecret(a.id, inp.value);
+      if (r.ok) {
+        toast(`${a.name} linked`);
+        inp.blur();
+        return reload();
+      }
+      err.textContent = r.error || 'Failed';
+      inp.setAttribute('aria-invalid', 'true');
+    });
+    inp.onkeydown = (e) => e.key === 'Enter' && save.click();
+    row.append(inp, save);
+    card.append(row, err);
+  }
+  if (a.perModel && a.state !== 'unlinked') {
+    card.append(
+      modelsBlock(a.id, {
+        name: a.name,
+        tracked: a.models,
+        group: a.group,
+        used: a.usedModels,
+        save: (models) => api.updateProvider(a.id, { models }),
+        saveGroup: (group) => api.updateProvider(a.id, { group }),
+        reload,
+      })
+    );
+  }
+  if (a.help && a.state !== 'linked') card.append(mk('p', 'ex-helper', a.help));
+  return card;
 }
 $('recheck').onclick = () => busy($('recheck'), 'Checking...', async () => {
   await api.recheck();
   await loadAccounts();
   toast('Status checked');
 });
-window.addEventListener('focus', () => shown('accounts') && loadAccounts());
+window.addEventListener('focus', () => (shown('accounts') && loadAccounts()) || (shown('llms') && loadLocalApps()));
+$('to-llms').onclick = (e) => (e.preventDefault(), selectTab($('tab-llms'), true));
+$('to-accounts').onclick = (e) => (e.preventDefault(), selectTab($('tab-accounts'), true));
+
+// ---------- models (each one tracked on its own) ----------
+// Installed models are asked from the source's server (cached 30 s); used ones come from the counts.
+const installedCache = {};
+async function installedModels(sourceId) {
+  const c = installedCache[sourceId];
+  if (c && Date.now() - c.at < 30000) return c.names;
+  const names = await api.listModels(sourceId).catch(() => []);
+  installedCache[sourceId] = { at: Date.now(), names };
+  return names;
+}
+const freshInstalled = (sourceId) => {
+  const c = installedCache[sourceId];
+  return c && Date.now() - c.at < 30000 ? c.names : null;
+};
+// first palette colour no tracked model uses yet
+const nextColor = (tracked) => {
+  const taken = Object.values(tracked).map((t) => t.color.toLowerCase());
+  return S.llmPalette.find((c) => !taken.includes(c)) || S.llmPalette[taken.length % S.llmPalette.length];
+};
+const usage = (u) => (u ? `${u.todayEst ? '~' : ''}${fmtN(u.today)} today, ${u.totalEst ? '~' : ''}${fmtN(u.total)} total` : 'not used yet');
+
+// Models of one source (Ollama app, Hermes, a server) and how they show on the pill:
+//   Group on       -> one entry, all models added up
+//   models ticked  -> only those, each its own entry and colour (the source itself is not shown)
+//   nothing ticked -> one entry for the source
+// used: { name: counters }.
+function modelsBlock(sourceId, { name: sourceName, tracked, group, used, save, saveGroup, reload }) {
+  const box = mk('div', 'token models-box');
+  const list = mk('ul', 'found');
+  list.setAttribute('aria-label', 'Models');
+  const gl = mk('label', 'check');
+  const gcb = mk('input');
+  gcb.type = 'checkbox';
+  gcb.checked = group;
+  gcb.onchange = async () => {
+    await saveGroup(gcb.checked);
+    saved();
+    reload();
+  };
+  gl.append(gcb, document.createTextNode(`Group all models into one ${sourceName} entry`));
+  const help = group
+    ? `The pill shows ${sourceName} once, with the tokens of all its models added up.`
+    : Object.keys(tracked).length
+      ? `The pill shows only the ticked models, each with its own color. ${sourceName} itself is not shown.`
+      : `Tick models to show them on the pill one by one, each with its own color. With none ticked, ${sourceName} shows as one entry.`;
+  box.append(mk('p', 'ex-label', 'Models'), gl, list, mk('p', 'ex-helper', help));
+  const draw = (names) => {
+    list.textContent = '';
+    if (!names.length) return list.append(mk('li', null, 'No models found yet. Is the server running?'));
+    for (const name of names) {
+      const li = mk('li');
+      const lab = mk('label', 'check');
+      const cb = mk('input');
+      cb.type = 'checkbox';
+      cb.checked = !!tracked[name];
+      cb.disabled = group; // grouped: every model counts, none is picked
+      lab.append(cb, document.createTextNode(name));
+      const col = mk('input');
+      col.type = 'color';
+      col.value = tracked[name] ? tracked[name].color : nextColor(tracked);
+      col.hidden = group || !tracked[name];
+      col.setAttribute('aria-label', `${name} color on the pill`);
+      const keep = async (next) => {
+        await save(next);
+        tracked = next;
+        saved();
+      };
+      cb.onchange = async () => {
+        const next = { ...tracked };
+        if (cb.checked) next[name] = { color: col.value };
+        else delete next[name];
+        col.hidden = !cb.checked;
+        await keep(next);
+        reload(); // the help text and the pill change between "source" and "models"
+      };
+      col.onchange = () => keep({ ...tracked, [name]: { color: col.value } });
+      li.append(lab, mk('span', 'models', usage(used[name])), col);
+      list.append(li);
+    }
+  };
+  const base = [...new Set([...Object.keys(used), ...Object.keys(tracked)])];
+  const merge = (names) => [...new Set([...names, ...base])];
+  const cached = freshInstalled(sourceId);
+  draw(cached ? merge(cached) : base);
+  if (!cached) installedModels(sourceId).then((names) => merge(names).length !== base.length && draw(merge(names)));
+  return box;
+}
 
 // ---------- LLMs ----------
 const PRESET_LLMS = [
@@ -534,6 +661,7 @@ const copy = async (text, b) => {
 
 function llmCard(l) {
   const card = mk('div', 'ex-card');
+  card.dataset.id = l.id;
   const top = mk('div', 'card-top');
   const color = mk('input');
   color.type = 'color';
@@ -568,7 +696,8 @@ function llmCard(l) {
 
   const endpoint = 'http://127.0.0.1:' + l.port;
   const where = mk('div', 'meta');
-  where.append(document.createTextNode('Point your app to '), mk('code', null, endpoint), document.createTextNode(' (OpenAI-style apps: '), mk('code', null, endpoint + '/v1'), document.createTextNode(')'));
+  if (l.takeover) where.append(document.createTextNode('Counting every app that uses '), mk('code', null, 'http://localhost:' + l.port), document.createTextNode('. Ollama itself now runs on '), mk('code', null, l.baseUrl), document.createTextNode('.'));
+  else where.append(document.createTextNode('Point your app to '), mk('code', null, endpoint), document.createTextNode(' (OpenAI-style apps: '), mk('code', null, endpoint + '/v1'), document.createTextNode(')'));
   card.append(where);
 
   const health = mk('div', 'meta');
@@ -587,6 +716,11 @@ function llmCard(l) {
     health.append(sp);
   }
   card.append(health);
+  // The usual reason for "connected but no tokens": the apps still call the server directly.
+  if (!l.stats.total && !l.takeover) {
+    const ownChat = /:11434(\/|$)/.test(l.baseUrl) ? ' Chats in Ollama\'s own window never pass through here: they are counted under "Ollama app" above.' : '';
+    card.append(mk('p', 'ex-helper', `No requests have come through LimitLight yet. Apps that still use ${l.baseUrl} directly are not counted: point them at ${endpoint}${l.canTakeover ? ', or turn on "Count every app" below' : ''}.${ownChat}`));
+  }
   if (l.error) card.append(mk('p', 'ex-error', l.error));
 
   const row = mk('div', 'card-row');
@@ -640,6 +774,49 @@ function llmCard(l) {
     tok.append(mk('p', 'ex-helper', 'Without a token, desktop apps and scripts on this PC can use the address, and requests from web pages are refused.'));
   }
   card.append(tok);
+  card.append(
+    modelsBlock(l.id, {
+      name: l.name,
+      tracked: l.models || {},
+      group: !!l.group,
+      used: Object.fromEntries(l.stats.models.map((m) => [m.name, m])),
+      save: (models) => api.updateLlm(l.id, { models }),
+      saveGroup: (group) => api.updateLlm(l.id, { group }),
+      reload: loadLlms,
+    })
+  );
+
+  // Ollama only: LimitLight takes Ollama's port, Ollama moves to 11435 (src/ollama.js)
+  if (l.canTakeover) {
+    const tk = mk('div', 'token');
+    const lab = mk('label', 'check');
+    const cb2 = mk('input');
+    cb2.type = 'checkbox';
+    cb2.checked = !!l.takeover;
+    cb2.onchange = async () => {
+      const on = cb2.checked;
+      const yes = await confirmAction(
+        on ? 'Count every app?' : 'Stop counting every app?',
+        on
+          ? 'LimitLight moves Ollama to 127.0.0.1:11435 (it sets the Windows user setting OLLAMA_HOST) and listens on http://localhost:11434 itself. Apps keep their settings and every request is counted. Ollama restarts now, so answers in progress stop. While LimitLight is not running, apps cannot reach Ollama: keep "Start with Windows" on.'
+          : 'Ollama goes back to http://localhost:11434 (the OLLAMA_HOST setting is removed) and restarts now. Apps then work without LimitLight, and only apps pointed at a LimitLight address are counted.',
+        on ? 'Count every app' : 'Stop counting'
+      );
+      if (!yes) return (cb2.checked = !on);
+      cb2.disabled = true;
+      const r = await api.takeoverLlm(l.id, on);
+      cb2.disabled = false;
+      if (!r.ok) {
+        cb2.checked = !on;
+        return toast(r.error, { warn: true, ms: 8000 });
+      }
+      toast(on ? 'Counting every app. Ollama restarted on port 11435.' : 'Ollama is back on port 11434.', { ms: 5000 });
+      loadLlms();
+    };
+    lab.append(cb2, document.createTextNode('Count every app automatically'));
+    tk.append(lab, mk('p', 'ex-helper', 'Apps keep using http://localhost:11434. LimitLight sits there and passes every request on to Ollama, so nothing in your apps needs changing. Ollama\'s own chat window is not one of them: it is counted under "Ollama app" above.'));
+    card.append(tk);
+  }
 
   const act = mk('div', 'card-row');
   const reset = button('Reset counter');
@@ -651,7 +828,8 @@ function llmCard(l) {
   };
   const del = button('Remove');
   del.onclick = async () => {
-    if (!(await confirmAction(`Remove ${l.name}?`, `Its local address ${endpoint} stops working at once, and its token counts are deleted.`, 'Remove'))) return;
+    const body = l.takeover ? 'Ollama goes back to http://localhost:11434 and restarts, and the token counts are deleted.' : `Its local address ${endpoint} stops working at once, and its token counts are deleted.`;
+    if (!(await confirmAction(`Remove ${l.name}?`, body, 'Remove'))) return;
     const r = await api.removeLlm(l.id);
     loadLlms();
     toast(`${l.name} removed`, {
@@ -669,17 +847,86 @@ function llmCard(l) {
   return card;
 }
 
+// Add form colour: the next palette colour, until the user picks one.
+let lcolorPicked = false;
+function paintLcolor(c) {
+  $('lcolor').value = c;
+  $('lcolorv').textContent = c.toUpperCase();
+}
+$('lcolor').oninput = () => {
+  lcolorPicked = true;
+  paintLcolor($('lcolor').value);
+};
+
+// Find servers on the usual local ports and list their models, one click to add.
+async function detectLlms() {
+  const ul = $('lfound');
+  await busy($('ldetect'), 'Searching...', async () => {
+    const found = await api.detectLlms();
+    ul.textContent = '';
+    $('ldetectmsg').textContent = found.length ? '' : 'No server answered on the usual ports (Ollama 11434, LM Studio 1234, llama.cpp 8080, vLLM 8000). Is it running?';
+    for (const s of found) {
+      const li = mk('li');
+      const txt = mk('div', 'txt');
+      const nm = mk('div', 'name', s.name + ' ');
+      nm.append(mk('code', null, s.baseUrl));
+      txt.append(nm);
+      // pick the models to track on their own; already added servers: track them on their card
+      const picks = [];
+      if (!s.models.length) txt.append(mk('div', 'models', 'No models installed yet'));
+      else if (s.added) txt.append(mk('div', 'models', s.models.join(', ')));
+      else {
+        const pick = mk('div', 'pick');
+        for (const m of s.models) {
+          const lab = mk('label', 'check models');
+          const cb = mk('input');
+          cb.type = 'checkbox';
+          cb.value = m;
+          picks.push(cb);
+          lab.append(cb, document.createTextNode(s.loaded.includes(m) ? `${m} (loaded)` : m));
+          pick.append(lab);
+        }
+        txt.append(pick, mk('div', 'models', 'Tick the models to show on their own on the pill (optional).'));
+      }
+      const b = button(s.added ? 'Added' : 'Add', s.added ? undefined : 'ex-button ex-button--sm');
+      b.disabled = s.added;
+      b.onclick = () => busy(b, 'Adding...', async () => {
+        const models = {};
+        for (const cb of picks.filter((x) => x.checked)) models[cb.value] = { color: nextColor(models) };
+        const r = await api.addLlm({ name: s.name, baseUrl: s.baseUrl, color: $('lcolor').value, models });
+        if (!r.ok) return toast(r.error, { warn: true });
+        lcolorPicked = false;
+        toast(`${s.name} added`);
+        await loadLlms();
+        await detectLlms();
+      });
+      li.append(txt, b);
+      ul.append(li);
+    }
+  });
+}
+$('ldetect').onclick = detectLlms;
+let autoDetected = false;
+
 async function loadLlms() {
   const box = $('llmlist');
   if (editing(box)) return;
   const list = await api.getLlms();
   box.textContent = '';
-  if (!list.length) box.append(mk('p', 'ex-helper', 'No LLMs yet. Add one below.'));
+  if (!list.length) {
+    box.append(mk('p', 'ex-helper', 'No LLMs yet. Add one with the button below.'));
+    $('laddbox').open = true;
+    if (!autoDetected) {
+      autoDetected = true;
+      detectLlms();
+    }
+  }
   for (const l of list) box.append(llmCard(l));
+  if (!lcolorPicked) paintLcolor(S.llmPalette[list.length % S.llmPalette.length]);
 }
 $('ladd').onclick = () => busy($('ladd'), 'Adding...', async () => {
   $('lerr').textContent = '';
-  const r = await api.addLlm({ name: $('lname').value, baseUrl: $('lurl').value });
+  const r = await api.addLlm({ name: $('lname').value, baseUrl: $('lurl').value, color: $('lcolor').value });
   $('lurl').setAttribute('aria-invalid', String(!r.ok));
   if (!r.ok) {
     $('lerr').textContent = r.error;
@@ -687,8 +934,12 @@ $('ladd').onclick = () => busy($('ladd'), 'Adding...', async () => {
   }
   $('lname').value = '';
   $('lurl').value = '';
+  lcolorPicked = false;
+  $('laddbox').open = false;
   toast(r.warning ? `Added. ${r.warning}` : 'LLM added', { warn: !!r.warning, ms: r.warning ? 7000 : 2500 });
-  loadLlms();
+  await loadLlms();
+  const card = [...$('llmlist').children].find((c) => c.dataset.id === r.id);
+  if (card) card.querySelector('.name-in').focus();
 });
 $('idle').onchange = () => {
   const n = Math.round(Number($('idle').value));
@@ -697,7 +948,7 @@ $('idle').onchange = () => {
   if (ok) update({ llmIdleSec: n });
   else toast('Choose 30 to 3600 seconds.', { warn: true });
 };
-setInterval(() => shown('llms') && loadLlms(), 5000);
+setInterval(() => shown('llms') && (loadLocalApps(), loadLlms()), 5000);
 
 // ---------- refresh ----------
 const PRESETS = [[1, '1s'], [5, '5s'], [15, '15s'], [30, '30s'], [60, '1 min'], [300, '5 min'], [600, '10 min'], [1800, '30 min']];
@@ -783,7 +1034,7 @@ $('diag').onclick = () => busy($('diag'), 'Copying...', async () => {
 (async () => {
   S = await api.getSettings();
   $('auto').checked = S.autostart;
-  $('ver').textContent = S.version;
+  document.querySelectorAll('[data-ver]').forEach((e) => (e.textContent = S.version));
   $('orbit').checked = S.orbit !== false;
   $('recovered').hidden = !S.recovered;
   for (const r of document.querySelectorAll('input[name=theme]')) r.checked = r.value === S.theme;

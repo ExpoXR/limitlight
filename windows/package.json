@@ -1,6 +1,6 @@
 {
   "name": "limitlight",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "LimitLight - a floating pill for Windows that watches your AI usage limits (Claude, Codex, Copilot, Cursor, Gemini, OpenRouter, local LLMs)",
   "main": "main.js",

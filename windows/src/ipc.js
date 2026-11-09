@@ -11,6 +11,8 @@ const v = {
   hex: (x) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x),
   oneOf: (...values) => (x) => values.includes(x),
   arrayOf: (item, max) => (x) => Array.isArray(x) && x.length <= max && x.every(item),
+  // { key: value } with string keys up to keyMax characters, at most max entries
+  mapOf: (value, max, keyMax = 100) => (x) => isPlain(x) && Object.keys(x).length <= max && Object.entries(x).every(([k, val]) => k.length > 0 && k.length <= keyMax && value(val)),
   // every key must be known and valid; missing keys are fine (patches)
   shape: (spec) => (x) => isPlain(x) && Object.keys(x).every((k) => Object.prototype.hasOwnProperty.call(spec, k) && spec[k](x[k])),
 };
@@ -44,11 +46,13 @@ const SETTINGS_PATCH = v.shape({
   critPct: v.num(1, 100),
   glowAck: v.shape({ hover: v.bool, open: v.bool, afterSec: v.num(0, 86400) }),
   maxVisible: v.num(1, 12),
-  order: v.arrayOf(v.str(120), 200),
+  order: v.arrayOf(v.str(250), 200), // ids, incl. tracked models "llm:<uuid>#<model>"
   onboardingStep: v.num(0, 4),
 });
-const PROVIDER_PATCH = v.shape({ color: v.hex, enabled: v.bool });
-const LLM_NEW = v.shape({ name: v.str(100), baseUrl: v.str(2048) });
-const LLM_PATCH = v.shape({ name: v.str(100), baseUrl: v.str(2048), color: v.hex, enabled: v.bool });
+// Models tracked as their own pill entries: { "qwen3:4b": { color: "#34d399" } }
+const MODELS = v.mapOf(v.shape({ color: v.hex }), 50);
+const PROVIDER_PATCH = v.shape({ color: v.hex, enabled: v.bool, models: MODELS, group: v.bool });
+const LLM_NEW = v.shape({ name: v.str(100), baseUrl: v.str(2048), color: v.hex, models: MODELS });
+const LLM_PATCH = v.shape({ name: v.str(100), baseUrl: v.str(2048), color: v.hex, enabled: v.bool, models: MODELS, group: v.bool });
 
 module.exports = { v, check, onlyFrom, allowedExternal, isPlain, SETTINGS_PATCH, PROVIDER_PATCH, LLM_NEW, LLM_PATCH };

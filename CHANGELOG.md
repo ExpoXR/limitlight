@@ -9,6 +9,89 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 Nothing yet.
 
+## Windows 2.1.0 - 2026-11-09
+
+Sign-in fixes, clearer Settings, and token counting for AI on this PC: local LLM servers with
+auto-detected models, Ollama's own chat window and Hermes Agent. Test builds before it were
+`2.1.0-beta.1` to `2.1.0-beta.6`. Settings, keys and LLM counters from 2.0.0 carry over.
+
+- Sign-in terminal: pasting the code at Claude's "Paste code here if prompted >" now works. Link used
+  to start `cmd /c start` with ignored stdio, and `start` passed the empty (NUL) handles on, so the
+  CLI never saw typed or pasted input. LimitLight now writes a small sign-in script and opens it
+  through the Windows shell, in the user's default terminal (Windows Terminal on Windows 11).
+- Sign-in terminal and CLI detection use the PATH Windows has now, not the one from when
+  LimitLight started, so a CLI installed while LimitLight runs is found and runs. Folders with
+  non-ASCII names (for example `C:\Users\Jürgen`) survive, because the script runs as UTF-8. The
+  lookups are cached for 30 s.
+- A finished Claude, Codex or Gemini sign-in (or sign-out) shows up within about 3 s: their login
+  files are watched, and pressing "Re-check" is no longer needed. The CLIs also rewrite those files
+  on every token refresh; while the numbers are current, such a change never polls faster than the
+  provider's floor (3 min for Claude). Running rate-limit backoffs still apply.
+- The Link toast says what to do: finish in the browser and paste with Ctrl+V or a right-click.
+  For Gemini, choose "Login with Google" and then type /quit.
+- Claude: an expired sign-in (`expiresAt`) is reported at once, with no rate-limited request spent
+  on a certain 401.
+- Every provider (Codex, Gemini, Copilot, Cursor, Claude) now honours the server's `Retry-After` on
+  429, as seconds or as an HTTP date, through one shared parser in `provider-state.js`.
+- `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honoured for the login, token counts and the activity
+  light, all set once in `src/paths.js`. Their users no longer show as "Not linked".
+- LLMs: "Add LLM" is now a (+) button that opens the form, and the form has a color picker. It
+  offers the next palette color, which you can change. The form opens by itself when no LLM exists,
+  and focus moves to the new LLM's name after adding.
+- Settings: the "Saved" hint and other notices appear at the top right instead of over the Close
+  button.
+- Settings > Appearance: the Dark/Light switch has two equal halves, and its border no longer
+  stretches across the row.
+- Settings: the app version shows under the ExpoXR wordmark at the bottom left.
+- LLMs: **Find local servers** checks Ollama (11434), LM Studio (1234), llama.cpp (8080) and vLLM (8000)
+  on this PC. It lists each server with its models, marking the loaded ones, and adds one in a click.
+  It runs by itself when the LLMs tab opens with no LLM.
+- LLMs: token counts are kept per model as the server reports it, and shown on the card.
+- LLMs: a card that is listening but has counted nothing explains why. The apps still call the server
+  directly, so the card shows the address to use instead.
+- LLMs: **Count every app automatically** (Ollama on Windows, asked first) counts every app without
+  changing it. LimitLight moves Ollama to `127.0.0.1:11435` (user variable `OLLAMA_HOST`) and takes
+  `localhost:11434` itself, passing browser requests on with their `Origin` so Ollama's own check
+  still applies. Turning it off, or removing the LLM, restores Ollama. An `OLLAMA_HOST` set by the
+  user is never overwritten. Diagnostics show the state.
+- New provider: **Hermes Agent** (beta) shows tokens today and in total, with the latest model, read
+  from Hermes' own `state.db`. It looks in `HERMES_HOME`, `%LOCALAPPDATA%\hermes`, `~/.hermes` and
+  running WSL distros, and never starts WSL. The database is read-only through `node:sqlite` (bundled
+  with Electron), which also reads the write-ahead log, so recent sessions count. Numbers from Windows
+  and WSL are added together, and the activity light follows Hermes' writes.
+- New provider: **Ollama app** (beta) estimates the tokens of chats in Ollama's own window. That
+  window talks to its server directly, so no proxy and no "count every app" can see it. LimitLight
+  reads only the role, length and time of each message from the app's `db.sqlite`, read-only; the
+  app stores no token counts. The estimate uses about 4 characters per token, always shown with `~`.
+  User and tool messages count as input, replies and thinking as output. The Ollama LLM card points
+  to it.
+- Shared read-only SQLite access (`src/sqlite.js`) for Hermes and the Ollama app.
+- Settings are split clearly. **Accounts** now holds only cloud subscriptions and API keys. **LLMs**
+  holds everything on this PC, local or cloud models, in two sections. **Apps on this PC** (Ollama
+  app, Hermes Agent) are read from their own history; **Servers** are counted through a LimitLight
+  address. Each tab links to the other, and the first-run summary lists accounts and apps separately.
+- **Several models per server.** Every LLM card, and the Ollama app account, lists the models installed
+  on the server (auto detected through `/api/tags` or `/v1/models`, cached for 30 s) and the models
+  already counted, with usage today and in total. Ticking a model gives it its own pill entry
+  (`source#model`) with its own color, and any number can be tracked. Tracked models still show when
+  their source is hidden, follow its activity light, and take part in the pill order.
+- One pill rule for every local source (Ollama app, Hermes Agent, each server). With models ticked,
+  only those models show and the source's own entry no longer appears next to them; before, two
+  ticked models showed three entries. **Group all models into one entry** shows the source once,
+  with all models added up. With nothing ticked, the source shows once. The rule
+  (`settings.displayMode`) is shared by the pill and the Appearance order list.
+- Hermes Agent tracks models one by one too: its sessions are added up per model.
+- Pill: a long plan, such as a model id, no longer squeezes the name away (Hermes showed only
+  "NVIDIA-NEMOTRON-..."). The name keeps its space, the plan is cut, and hovering shows both.
+- The model list for Hermes no longer logs a console error on every refresh.
+- **Find local servers** lets you tick the models to track when adding a server.
+- Proxy counts per model now keep days, not just totals, so a tracked model shows "today". Totals from
+  2.1.0-beta.2 carry over. The Ollama app account splits its estimates by the model that answered each
+  prompt.
+- Settings: tracked models are stored as `models: { name: { color } }` (at most 50) on an LLM entry or a
+  provider. IPC checks the shape, and pill-order ids may be up to 250 characters.
+- Settings lists refresh after a checkbox toggle. A focused checkbox no longer counts as typing.
+
 ## Windows 2.0.0 - 2026-11-06
 
 The first release from this monorepo: a reliability, security and design release over 1.4.0.

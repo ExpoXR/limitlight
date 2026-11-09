@@ -61,8 +61,9 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: transparen
 .full { position: absolute; left: 0; top: 0; width: var(--ew, 450px); max-height: var(--eh-max, none); overflow: hidden; padding: 16px 22px; display: grid; grid-template-columns: repeat(var(--cols, 2), 1fr); grid-auto-rows: min-content; align-content: start; gap: 16px 18px; opacity: 0; transform: scale(0.94); transition: opacity 0.15s, transform 0.3s; pointer-events: none; }
 .expanded .full { opacity: 1; transform: scale(1); transition: opacity 0.3s 0.12s, transform 0.5s 0.05s var(--spring); pointer-events: auto; }
 .prov header { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; margin-bottom: 10px; min-width: 0; }
-.prov .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.prov .plan { flex: none; }
+.prov .name { flex: 0 0 auto; max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the name always wins: a long plan (a model id) is the part that gets cut */
+.prov .plan { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prov header:has(+ .err:not(:empty)) { margin-bottom: 2px; }
 .prov .plan { font-size: 10px; font-weight: 600; color: rgba(255,255,255,.6); text-transform: uppercase; letter-spacing: .06em; }
 /* status marker on its own line so it is never squeezed; empty when current */

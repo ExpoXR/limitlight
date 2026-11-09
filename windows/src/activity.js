@@ -1,10 +1,9 @@
-// "Is this AI being used right now?" Local-file activity for Claude/Codex (fast, no network).
+// "Is this AI being used right now?" Local-file activity for Claude/Codex/Hermes (fast, no network).
 // Other providers fall back to usage-percent increases tracked in main.js.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const { claudeDir, codexDir } = require('./paths');
 
-const home = os.homedir();
 const RECENT_MS = 15000;
 
 function newestJsonl(dir, depth, out) {
@@ -55,8 +54,10 @@ function makeWatcher(root, depth) {
 }
 
 const watchers = {
-  claude: makeWatcher(path.join(home, '.claude', 'projects'), 2),
-  codex: makeWatcher(path.join(home, '.codex', 'sessions'), 3),
+  claude: makeWatcher(path.join(claudeDir, 'projects'), 2),
+  codex: makeWatcher(path.join(codexDir, 'sessions'), 3),
+  hermes: () => require('./providers/hermes').lastActivity(),
+  ollama: () => require('./providers/ollama-app').lastActivity(),
 };
 
 // ms timestamp of last local activity, or 0

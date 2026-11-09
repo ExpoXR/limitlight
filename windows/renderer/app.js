@@ -128,6 +128,7 @@ function build(list) {
     sec.dataset.id = p.id;
     const head = el('header');
     head.append(el('i', 'dot'), el('span', 'name', p.name), el('span', 'plan'));
+    head.title = p.name; // full name when it is cut
     sec.append(head, el('div', 'err')); // status line under the name, never squeezing it
     if (p.llm) {
       const big = el('div', 'bigtok');
@@ -196,6 +197,7 @@ function updateProvider(p) {
   mini.title = `${p.name}${st ? ` - ${st}` : ''}`;
   summaries[p.id] = summaryOf(p, st);
   sec.querySelector('.plan').textContent = ok && p.plan ? p.plan : '';
+  sec.querySelector('header').title = ok && p.plan ? `${p.name} - ${p.plan}` : p.name;
   if (p.llm) {
     const c = p.counters || {};
     sec.querySelector('.today').textContent = (c.todayEst ? '~' : '') + fmtTok(c.today || 0);

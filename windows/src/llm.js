@@ -22,7 +22,8 @@ let changeCb = () => {};
 const file = () => path.join(userData(), 'llm-usage.json');
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-// llm-usage.json v2: { schemaVersion: 2, llms: { id: { total: C, days: { 'YYYY-MM-DD': C } } } }
+// llm-usage.json v2: { schemaVersion: 2, llms: { id: R & { models?: { name: R } } } } with
+// R = { total: C, days: { 'YYYY-MM-DD': C } }
 // with C = { in, out, estIn, estOut }: exact counts and estimates are kept apart.
 // v1 was { id: { total: {in,out}, days, est } } with one sticky "estimated" flag; a v1 entry that was
 // ever estimated cannot be split, so all of it becomes estimate (it was shown with ~ already). Pure.
@@ -67,18 +68,31 @@ function scheduleSave() {
   }, 2000);
 }
 
-function add(id, inTok, outTok, est) {
+// A model entry from 2.1.0-beta.2 was a bare counter (totals only): it becomes a record. Pure.
+const record = (x) => (x && x.total ? x : { total: counter(x || {}), days: {} });
+
+function bump(r, inTok, outTok, est) {
+  const k = dayKey();
+  const d = (r.days[k] = r.days[k] || counter());
+  const [fi, fo] = est ? ['estIn', 'estOut'] : ['in', 'out'];
+  for (const c of [d, r.total]) {
+    c[fi] += inTok;
+    c[fo] += outTok;
+  }
+  const keys = Object.keys(r.days).sort();
+  while (keys.length > 60) delete r.days[keys.shift()];
+}
+
+function add(id, inTok, outTok, est, model) {
   const all = load().llms;
   const u = (all[id] = all[id] || { total: counter(), days: {} });
-  const k = dayKey();
-  const d = (u.days[k] = u.days[k] || counter());
-  const [fi, fo] = est ? ['estIn', 'estOut'] : ['in', 'out'];
-  d[fi] += inTok;
-  d[fo] += outTok;
-  u.total[fi] += inTok;
-  u.total[fo] += outTok;
-  const keys = Object.keys(u.days).sort();
-  while (keys.length > 60) delete u.days[keys.shift()];
+  bump(u, inTok, outTok, est);
+  // one server, many models (Ollama): per model name as the server reports it, so each can be tracked
+  if (model) {
+    const ms = (u.models = u.models || {});
+    const name = String(model).slice(0, 100);
+    bump((ms[name] = record(ms[name])), inTok, outTok, est);
+  }
   scheduleSave();
   changeCb(id);
 }
@@ -97,6 +111,7 @@ function makeParser(contentType, reqBytes) {
   let maxIn = 0;
   let maxOut = 0;
   let chars = 0;
+  let model = null;
 
   const text = (o) => {
     const c = o.choices && o.choices[0];
@@ -107,6 +122,8 @@ function makeParser(contentType, reqBytes) {
   };
   const feed = (o) => {
     if (!o || typeof o !== 'object') return;
+    const mm = o.model || (o.message && o.message.model); // OpenAI, Ollama / Anthropic message_start
+    if (typeof mm === 'string' && mm) model = mm;
     for (const u of [o.usage, o.message && o.message.usage, o.response && o.response.usage]) {
       if (!u || typeof u !== 'object') continue;
       maxIn = Math.max(maxIn, Number(u.prompt_tokens ?? u.input_tokens) || 0);
@@ -146,8 +163,8 @@ function makeParser(contentType, reqBytes) {
           feed(JSON.parse(whole));
         } catch {}
       }
-      if (maxIn || maxOut) return { in: maxIn, out: maxOut, est: false };
-      if (chars > 0) return { in: Math.ceil(reqBytes / 4), out: Math.ceil(chars / 4), est: true };
+      if (maxIn || maxOut) return { in: maxIn, out: maxOut, est: false, model };
+      if (chars > 0) return { in: Math.ceil(reqBytes / 4), out: Math.ceil(chars / 4), est: true, model };
       return null;
     },
   };
@@ -215,7 +232,9 @@ function handler(l) {
   const { id } = l;
   return (req, res) => {
     if (stopping) return json(res, 503, 'LimitLight is shutting down');
-    if (l.token ? !tokenOk(req, l.token) : fromBrowser(req)) {
+    // takeover ("count every app", src/ollama.js): LimitLight stands in for Ollama on its own port, so
+    // browser requests go through with Origin untouched and Ollama's own origin check decides, as before.
+    if (l.token ? !tokenOk(req, l.token) : !l.takeover && fromBrowser(req)) {
       return json(res, l.token ? 401 : 403, l.token ? 'LimitLight access token missing or wrong (X-LimitLight-Token)' : 'LimitLight refuses requests from web pages. Set an access token for this LLM to allow them.');
     }
     if ((inflight[id] || 0) >= limits.maxPerProxy || totalInflight >= limits.maxTotal) return json(res, 503, 'LimitLight proxy busy, retry shortly', { 'retry-after': '1' });
@@ -241,7 +260,7 @@ function handler(l) {
       inflight[id] = Math.max(0, (inflight[id] || 1) - 1);
       totalInflight = Math.max(0, totalInflight - 1);
       lastAct[id] = Date.now();
-      if (r) add(id, r.in, r.out, r.est);
+      if (r) add(id, r.in, r.out, r.est, r.model);
       else changeCb(id);
     };
 
@@ -305,7 +324,7 @@ function stop(id) {
 }
 
 function start(l, ownPorts) {
-  const entry = { server: null, port: l.port, baseUrl: l.baseUrl, token: l.token || null, error: null };
+  const entry = { server: null, port: l.port, baseUrl: l.baseUrl, token: l.token || null, takeover: !!l.takeover, error: null };
   servers.set(l.id, entry);
   const v = validateTarget(l.baseUrl, ownPorts);
   if (!v.ok) {
@@ -333,7 +352,7 @@ function sync(list) {
   for (const id of [...servers.keys()]) {
     const l = want.get(id);
     const s = servers.get(id);
-    if (!l || l.port !== s.port || l.baseUrl !== s.baseUrl || (l.token || null) !== s.token) stop(id);
+    if (!l || l.port !== s.port || l.baseUrl !== s.baseUrl || (l.token || null) !== s.token || !!l.takeover !== s.takeover) stop(id);
   }
   const ports = list.map((l) => l.port);
   for (const l of list) if (!servers.has(l.id)) start(l, ports);
@@ -370,9 +389,9 @@ function freePort(from, taken) {
   });
 }
 
-function stats(id) {
-  const u = load().llms[id];
-  const d = counter(u && u.days[dayKey()]);
+// Pill / card numbers of one record (server or model). Pure.
+function view(u) {
+  const d = counter(u && u.days && u.days[dayKey()]);
   const t = counter(u && u.total);
   return {
     today: d.in + d.out + d.estIn + d.estOut,
@@ -384,6 +403,59 @@ function stats(id) {
     totalOut: t.out + t.estOut,
     totalEst: t.estIn + t.estOut > 0,
   };
+}
+
+function stats(id) {
+  const u = load().llms[id];
+  return {
+    ...view(u),
+    models: Object.entries((u && u.models) || {})
+      .map(([name, m]) => ({ name, ...view(record(m)) }))
+      .sort((a, b) => b.total - a.total),
+  };
+}
+
+// Models installed on a server (Ollama /api/tags, else OpenAI-style /v1/models). [] if unreachable.
+async function listModels(baseUrl) {
+  for (const p of ['/api/tags', '/v1/models']) {
+    try {
+      const r = await fetch(baseUrl + p, { signal: AbortSignal.timeout(2000) });
+      if (r.ok) return modelNames(await r.json());
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+// Local LLM servers on their usual ports, with their models. Loopback only; ports LimitLight itself
+// listens on are skipped (after "count every app" our proxy sits on Ollama's port).
+const KNOWN = [
+  { name: 'Ollama', baseUrl: 'http://127.0.0.1:11434', list: '/api/tags', loaded: '/api/ps' },
+  { name: 'LM Studio', baseUrl: 'http://127.0.0.1:1234', list: '/v1/models' },
+  { name: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080', list: '/v1/models' },
+  { name: 'vLLM', baseUrl: 'http://127.0.0.1:8000', list: '/v1/models' },
+];
+// /api/tags + /api/ps: { models: [{ name }] }; /v1/models: { data: [{ id }] }. Pure.
+const modelNames = (j) => ((j && (j.models || j.data)) || []).map((m) => m && (m.name || m.model || m.id)).filter((x) => typeof x === 'string');
+async function detect(ownPorts = []) {
+  const get = async (u) => {
+    const r = await fetch(u, { signal: AbortSignal.timeout(1500) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  };
+  const found = await Promise.all(
+    KNOWN.filter((k) => !ownPorts.includes(Number(new URL(k.baseUrl).port))).map(async (k) => {
+      try {
+        const models = modelNames(await get(k.baseUrl + k.list));
+        const loaded = k.loaded ? modelNames(await get(k.baseUrl + k.loaded).catch(() => null)) : [];
+        return { name: k.name, baseUrl: k.baseUrl, models, loaded };
+      } catch {
+        return null;
+      }
+    })
+  );
+  return found.filter(Boolean);
 }
 
 function status(id) {
@@ -420,6 +492,9 @@ module.exports = {
   },
   validateTarget,
   testUpstream,
+  detect,
+  modelNames,
+  listModels,
   limits,
   lastActivity: (id) => ((inflight[id] || 0) > 0 ? Date.now() : lastAct[id] || 0),
   onChange: (cb) => (changeCb = cb),

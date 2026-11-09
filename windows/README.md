@@ -1,10 +1,10 @@
 # LimitLight for Windows
 
-**The light that watches your AI limits.** Version 2.0.0.
+**The light that watches your AI limits.** Version 2.1.0.
 
 A floating glass pill at the top of your screen shows how much of your AI limits you have used:
 Claude and Codex (5-hour and weekly windows), GitHub Copilot, Cursor, Gemini CLI and OpenRouter.
-It also counts tokens for your own local LLMs. Hover to see details, and set it up once.
+It also counts tokens for Hermes Agent and for your own local LLMs. Hover to see details, and set it up once.
 
 Free and open source (MIT), made by [ExpoXR](https://expoxr.com).
 
@@ -89,8 +89,8 @@ removed LLM can be restored with **Undo** for 10 seconds.
 |---|---|
 | **Display** | Pick the screen for the pill (click or arrow keys), start with Windows. |
 | **Appearance** | Theme. Pill glass colour, **border colour** (edge and top reflection, white by default), **opacity** (20% minimum so numbers stay readable) and **corner radius** (0–24 px), with live preview and "Reset look to default". Warning levels. **Stop the warning glow**: on hover, on opening, after N seconds or minutes. Activity light on/off. **Pill order** and how many items the collapsed pill shows. |
-| **Accounts** | Link, unlink and colour each provider; show or hide it on the pill. Badges: Linked, Needs sign-in, Offline, Rate limited (with retry time), Beta provider unavailable, Disabled, plus the last successful update. Claude and Codex also show today's and the last 7 days' tokens. |
-| **LLMs** | Your local token counters (see below). |
+| **Accounts** | Cloud subscriptions and API keys only (Claude, Codex, GitHub Copilot, Cursor, Gemini CLI, OpenRouter). Link, unlink and colour each one; show or hide it on the pill. Badges: Linked, Needs sign-in, Offline, Rate limited (with retry time), Beta provider unavailable, Disabled, plus the last successful update. Claude and Codex also show today's and the last 7 days' tokens. |
+| **LLMs** | AI on this PC, whether it uses local or cloud models. **Apps on this PC** (Ollama app, Hermes Agent) are read from their own history. **Servers** are counted through a LimitLight address (see below). |
 | **Refresh** | The interval (1 second to 24 hours), each provider's real interval and next update, and **Refresh now**. |
 | **About** | Version, **Open log folder**, **Clear log**, **Copy diagnostics**. |
 
@@ -105,10 +105,15 @@ Only linked accounts show on the pill.
 | GitHub Copilot (beta) | paste a GitHub token, or `gh auth login` | monthly premium requests | at most every 60 s |
 | Cursor (beta) | reads your Cursor login on this PC | monthly plan usage | at most every 60 s |
 | Gemini CLI (beta) | Gemini CLI login | daily quota (lowest model bucket) | at most every 60 s |
+| Ollama app (beta) | reads the chat history of Ollama's own window | estimated tokens (`~`, about 4 characters each) today and in total, latest model | at most every 30 s |
+| Hermes Agent (beta) | reads Hermes' own session history (Windows or a running WSL) | tokens today and in total, latest model | at most every 30 s |
 | OpenRouter | paste an API key | credits used | at most every 60 s |
 
 Linking opens the official `claude auth login`, `codex login` or `gemini` in a terminal; LimitLight
-never sees your password. Pasted keys are stored encrypted with Windows DPAPI. Beta providers, and the
+never sees your password. The terminal opens in your default terminal app. If the sign-in asks for
+a code, paste it with Ctrl+V (Windows Terminal) or a right-click (classic console). LimitLight
+notices the finished sign-in by itself within a few seconds. Pasted keys are stored encrypted with
+Windows DPAPI. Beta providers, and the
 Claude and Codex usage endpoints, are unofficial and may change without notice. LimitLight then shows
 the provider as unavailable and keeps the last numbers.
 
@@ -134,13 +139,43 @@ Everything LimitLight reads, sends and stores: [docs/privacy.md](docs/privacy.md
 
 ## LLM token counter
 
-Settings > **LLMs**: add a name and your server's address (presets: Ollama `http://localhost:11434`,
-LM Studio `http://localhost:1234`, llama.cpp `http://localhost:8080`, OpenAI). Each LLM gets a local
+Settings > **LLMs** > **+ Add LLM**: **Find local servers** checks the usual ports (Ollama 11434, LM
+Studio 1234, llama.cpp 8080, vLLM 8000, this PC only) and lists each server with its models; one click
+adds it. Or add a name and your server's address yourself (presets: Ollama `http://localhost:11434`,
+LM Studio `http://localhost:1234`, llama.cpp `http://localhost:8080`, OpenAI), and pick its color. Each LLM gets a local
 address such as `http://127.0.0.1:8801` (OpenAI-style apps: `.../v1`). Point your app there instead
 of the real server. LimitLight forwards everything unchanged and adds up the tokens from the answers:
 streaming or not, in OpenAI, Anthropic and Ollama formats. If a server reports no token counts, they
 are estimated (about 4 characters per token) and shown with `~`. Exact and estimated counts are kept
 apart.
+
+**Several models:** each LLM card (and the **Ollama app** account) has a **Models** list. It shows the
+models installed on the server, found automatically through `/api/tags` or `/v1/models`, plus every
+model already counted, each with its usage today and in total. The same works for Hermes Agent, whose
+models come from its own history. One rule decides how a source shows on the pill:
+
+- **Models ticked:** only those models show, each as its own entry and color. The source itself is
+  not shown.
+- **Group all models into one entry:** the source shows once, with every model added up.
+- **Nothing ticked:** the source shows once.
+
+Their order is set with the others in Settings > Appearance. When adding a server from **Find local servers**, tick its models to track
+them right away. A model keeps its own counts from the moment it is seen in traffic, and the Ollama
+app account splits its estimates by the model that answered.
+
+Tokens only count for requests that go through LimitLight. A card that says "Listening" but stays at
+0 means your apps still call the server directly; the card says so. Chats in **Ollama's own window**
+never pass any proxy (the app talks to its server directly). They are counted from its chat history
+as the **Ollama app** account instead. That app stores no token counts, so these are estimates. Counts are also kept per model,
+as the server names it.
+
+**Count every app (Ollama on Windows):** instead of changing every app, LimitLight can take Ollama's
+own address. It moves Ollama to `127.0.0.1:11435` by setting the Windows user variable `OLLAMA_HOST`,
+restarts Ollama, and listens on `http://localhost:11434` itself. Every app is then counted with no
+change. Browser requests pass through with their `Origin`, so Ollama's own origin check still decides.
+While LimitLight is not running, apps cannot reach Ollama, so keep **Start with Windows** on. Turning
+it off, or removing the LLM, removes the variable and restarts Ollama on its usual port. LimitLight
+never overwrites an `OLLAMA_HOST` you set yourself.
 
 If your app cancels a request, LimitLight cancels it on the server too and keeps the tokens counted
 so far. LimitLight must be running for the address to work.

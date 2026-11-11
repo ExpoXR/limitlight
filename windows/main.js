@@ -611,6 +611,8 @@ handle(fromSettings, 'set-secret', async (_e, id, value) => {
   const p = byId[providerId(id)];
   check(v.str(4096), value, 'key');
   if (!p || !(p.kind === 'token' || p.kind === 'apikey') || !value || !String(value).trim()) return { ok: false, error: 'Empty value' };
+  value = String(value).trim();
+  if (p.keyPattern && !p.keyPattern.test(value)) return { ok: false, error: p.keyHint };
   try {
     secrets.set(id, value);
   } catch (e) {

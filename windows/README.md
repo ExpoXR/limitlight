@@ -1,6 +1,6 @@
 # LimitLight for Windows
 
-**The light that watches your AI limits.** Version 2.1.0.
+**The light that watches your AI limits.** Version 2.1.1.
 
 A floating glass pill at the top of your screen shows how much of your AI limits you have used:
 Claude and Codex (5-hour and weekly windows), GitHub Copilot, Cursor, Gemini CLI and OpenRouter.
@@ -127,7 +127,9 @@ restart.
 - **Claude:** Anthropic's usage endpoint, using the token in `~/.claude/.credentials.json`. The token
   is never refreshed, stored, logged or sent anywhere else. If it expires, use Claude Code once.
 - **Codex:** ChatGPT's usage endpoint (the one the Codex CLI uses), using the login in
-  `~/.codex/auth.json`. It is account-wide, so Codex on servers and other PCs counts. Without a
+  `~/.codex/auth.json`. When that login is about to expire, LimitLight renews it the way the Codex CLI
+  does (with the login's own refresh token, sent only to `auth.openai.com`) and saves the new tokens
+  back to the same file. It is account-wide, so Codex on servers and other PCs counts. Without a
   ChatGPT login (API key only), or while ChatGPT is unreachable but Codex runs on this PC, it reads
   `rate_limits` from the newest `~/.codex/sessions/**/rollout-*.jsonl`.
 - **Tokens today** (Claude, Codex): summed per event from this PC's session logs. "Processed" counts

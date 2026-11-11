@@ -37,6 +37,7 @@ const PROVIDERS = [
     id: 'copilot', name: 'GitHub Copilot', color: '#a78bfa', kind: 'token', minSec: 60, beta: true,
     help: 'Paste a GitHub token (or sign in with the GitHub CLI `gh auth login`, detected automatically).',
     placeholder: 'GitHub token (ghp_... / gho_...)',
+    keyPattern: /^(gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{20,255})$/, keyHint: 'Not a GitHub token. It starts with ghp_, gho_, ghu_ or github_pat_.',
     isLinked: cpLinked, fetch: (o) => fetchCopilot(o),
   },
   {
@@ -66,6 +67,7 @@ const PROVIDERS = [
     id: 'openrouter', name: 'OpenRouter', color: '#f472b6', kind: 'apikey', minSec: 60,
     help: 'Paste an OpenRouter API key to show your credit usage.',
     placeholder: 'sk-or-v1-...',
+    keyPattern: /^sk-or-v1-[A-Za-z0-9]{20,200}$/, keyHint: 'Not an OpenRouter key. It starts with sk-or-v1-.',
     isLinked: orLinked, fetch: (o) => fetchOpenRouter(o),
   },
 ];

@@ -520,7 +520,10 @@ function accountCard(a, reload) {
       err.textContent = r.error || 'Failed';
       inp.setAttribute('aria-invalid', 'true');
     });
-    inp.onkeydown = (e) => e.key === 'Enter' && save.click();
+    // not `=> e.key === 'Enter' && ...`: an on* handler that returns false cancels the keystroke
+    inp.onkeydown = (e) => {
+      if (e.key === 'Enter') save.click();
+    };
     row.append(inp, save);
     card.append(row, err);
   }

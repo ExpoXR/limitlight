@@ -9,7 +9,7 @@ telemetry**. It talks to the AI providers you linked, and to nothing else.
 |---|---|---|
 | Claude | `~/.claude/.credentials.json` | the Claude Code access token, to ask Anthropic for your usage. Never refreshed, stored, copied or logged. |
 | Claude (tokens) | `~/.claude/projects/**/*.jsonl` | token counts and timestamps of your Claude Code sessions. No message text is kept. |
-| Codex | `~/.codex/auth.json` | the Codex CLI's ChatGPT login, to ask ChatGPT for your usage. Never refreshed, stored or logged. |
+| Codex | `~/.codex/auth.json` | the Codex CLI's ChatGPT login, to ask ChatGPT for your usage. When it is about to expire it is renewed with its own refresh token (sent only to `auth.openai.com`) and the new tokens are written back to this file, as the Codex CLI does. Never stored elsewhere or logged. |
 | Codex (fallback, tokens) | `~/.codex/sessions/**/rollout-*.jsonl` | rate-limit and token-count events. No message text is kept. |
 | GitHub Copilot | the key you paste, or `gh auth token` | the token, to ask GitHub for your premium-request quota. |
 | Cursor | `%APPDATA%\Cursor\User\globalStorage\state.vscdb` | Cursor's own login, read from an in-memory copy of the file. |

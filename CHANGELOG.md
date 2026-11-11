@@ -9,6 +9,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 Nothing yet.
 
+## Windows 2.1.1 - 2026-11-11
+
+### Fixed
+
+- Windows: Settings, Accounts. Nothing could be typed or pasted into the GitHub Copilot and OpenRouter key fields: their key handler cancelled every key except Enter. Typing and pasting work again.
+- Windows: Settings, Accounts. The GitHub Copilot and OpenRouter key fields accepted any text. A key is now checked for its format (GitHub token or `sk-or-v1-` key) before it is saved, and surrounding spaces are trimmed.
+- Windows: Codex no longer shows "Login expired - run Codex once" after a restart. LimitLight renews the ChatGPT login itself (about 5 minutes before it expires, or after a rejection), re-checking the file before and after so it never overwrites a renewal done by the Codex CLI. This writes `~/.codex/auth.json` and calls `auth.openai.com`; Claude still needs Claude Code to renew its sign-in.
+
 ## Windows 2.1.0 - 2026-11-09
 
 Sign-in fixes, clearer Settings, and token counting for AI on this PC: local LLM servers with

@@ -114,3 +114,50 @@ test('cloud failing: fresh local logs are used, old ones are not passed off as c
   const old = await fetchCodexAny({ auth: authFile(), root: sessions(), now: NOW }); // 3 hours old
   assert.equal(old.error.code, 'offline');
 });
+
+// ---- renewing the login ----
+const jwt = (exp) => `h.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.s`;
+const oldTokens = (exp = 1000) => ({ id_token: 'old-id', access_token: jwt(exp), refresh_token: 'old-refresh', account_id: 'acct-test' });
+const renewed = { body: { access_token: 'new-access', refresh_token: 'new-refresh', id_token: 'new-id' } };
+const saved = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+
+test('expired Codex login is renewed, saved with other keys kept, and used', async (t) => {
+  const auth = authFile(oldTokens());
+  const j = saved(auth);
+  fs.writeFileSync(auth, JSON.stringify({ ...j, auth_mode: 'chatgpt' }));
+  const calls = stubFetch(t, renewed, { body: usageBody });
+  assert.equal((await fetchCodexCloud({ auth, now: NOW })).windows[0].pct, 61);
+  assert.equal(calls[0].url, 'https://auth.openai.com/oauth/token');
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { client_id: 'app_EMoamEEZ73f0CkXaXp7hrann', grant_type: 'refresh_token', refresh_token: 'old-refresh', refresh_reason: 'proactive_expiry' });
+  assert.equal(calls[1].opts.headers.Authorization, 'Bearer new-access');
+  const f = saved(auth);
+  assert.deepEqual(f.tokens, { id_token: 'new-id', access_token: 'new-access', refresh_token: 'new-refresh', account_id: 'acct-test' });
+  assert.equal(f.auth_mode, 'chatgpt');
+  assert.equal(f.OPENAI_API_KEY, null);
+  assert.ok(Date.parse(f.last_refresh) > 0);
+});
+
+test('a 401 renews once and retries once', async (t) => {
+  const auth = authFile(oldTokens(Math.floor(NOW / 1000) + 3600));
+  const calls = stubFetch(t, { status: 401 }, renewed, { body: usageBody });
+  assert.equal((await fetchCodexCloud({ auth, now: NOW })).ok, true);
+  assert.equal(JSON.parse(calls[1].opts.body).refresh_reason, 'unauthorized_recovery');
+  assert.equal(calls[2].opts.headers.Authorization, 'Bearer new-access');
+});
+
+test('a failed renewal leaves the login file untouched', async (t) => {
+  const auth = authFile(oldTokens());
+  const before = fs.readFileSync(auth, 'utf8');
+  stubFetch(t, { status: 400, body: { error: 'invalid_grant' } }, { status: 401 });
+  assert.equal((await fetchCodexCloud({ auth, now: NOW })).error.code, 'unauthorized');
+  assert.equal(fs.readFileSync(auth, 'utf8'), before);
+});
+
+test('a login the Codex CLI already renewed is used without calling the server', async (t) => {
+  const auth = authFile(oldTokens(Math.floor(Date.now() / 1000) + 3600));
+  const calls = stubFetch(t, { body: usageBody });
+  // fetch sees an expired view (now far ahead) but the file is fresh by the real clock
+  assert.equal((await fetchCodexCloud({ auth, now: Date.now() + 2 * 3600000 })).ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://chatgpt.com/backend-api/wham/usage');
+});

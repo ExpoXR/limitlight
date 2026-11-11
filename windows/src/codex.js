@@ -132,28 +132,96 @@ function parseCloudUsage(j, now = Date.now()) {
   return { ok: true, plan: j.plan_type || j.planType || null, windows: ws, asOf: now };
 }
 
-// Read-only: uses the Codex CLI's ChatGPT login, never refreshes or writes it.
+
+// Same refresh the Codex CLI does (openai/codex, codex-rs/login): POST JSON, no scope; the new tokens
+// are written back so the CLI and LimitLight keep sharing one login.
+const REFRESH_URL = 'https://auth.openai.com/oauth/token';
+const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
+const SOON_MS = 5 * 60000;
+const inflight = new Map();
+
+function jwtExp(token) {
+  try {
+    const exp = JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url').toString()).exp;
+    return Number.isFinite(exp) ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+const readAuth = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const expiresSoon = (t, now) => {
+  const exp = jwtExp(t.access_token);
+  return exp !== null && exp <= now + SOON_MS;
+};
+
+// Renew the login if it needs it. Returns the tokens to use, or null (nothing changed, keep what you had).
+// Refresh tokens rotate, so: look again before and after the call (the CLI may have renewed first),
+// write atomically and keep every other key, and never refresh when the result could not be saved.
+async function doRefresh(file, stale, reason, signal) {
+  const first = readAuth(file);
+  const t = first.tokens;
+  if (!t || !t.refresh_token) return null;
+  if (stale ? t.access_token !== stale : !expiresSoon(t, Date.now())) return t; // already renewed elsewhere
+  fs.accessSync(file, fs.constants.W_OK);
+  const res = await fetch(REFRESH_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_id: CLIENT_ID, grant_type: 'refresh_token', refresh_token: t.refresh_token, refresh_reason: reason }),
+    signal: requestSignal(signal),
+  });
+  if (!res.ok) return null;
+  const body = await res.json();
+  if (!body.access_token) return null;
+  const cur = readAuth(file);
+  if (!cur.tokens || cur.tokens.refresh_token !== t.refresh_token) return cur.tokens || null; // CLI rotated meanwhile
+  const next = { ...cur.tokens, access_token: body.access_token };
+  if (body.id_token) next.id_token = body.id_token;
+  if (body.refresh_token) next.refresh_token = body.refresh_token;
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify({ ...cur, tokens: next, last_refresh: new Date().toISOString() }, null, 2), { mode: fs.statSync(file).mode & 0o777 });
+    fs.renameSync(tmp, file);
+  } catch {
+    fs.rmSync(tmp, { force: true });
+    // ponytail: unsaved renewal is used for this call only; the file keeps the old tokens
+  }
+  return next;
+}
+// One refresh at a time per file; any failure means "keep the current login".
+function refreshTokens(file, stale, reason, signal) {
+  if (!inflight.has(file)) inflight.set(file, doRefresh(file, stale, reason, signal).catch(() => null).finally(() => inflight.delete(file)));
+  return inflight.get(file);
+}
+
+// Uses the Codex CLI's ChatGPT login; renews it when it is about to expire or ChatGPT rejects it.
 async function fetchCodexCloud({ auth = AUTH, signal, now = Date.now() } = {}) {
   let t;
   try {
-    t = JSON.parse(fs.readFileSync(auth, 'utf8')).tokens;
+    t = readAuth(auth).tokens;
   } catch {
     return failure('not_linked', 'Not signed in');
   }
   if (!t || !t.access_token) return failure('not_linked', 'No ChatGPT login (API key only)');
+  if (expiresSoon(t, now)) t = (await refreshTokens(auth, null, 'proactive_expiry', signal)) || t;
   let res;
-  try {
-    res = await fetch(USAGE_URL, {
-      headers: {
-        Authorization: `Bearer ${t.access_token}`,
-        ...(t.account_id ? { 'ChatGPT-Account-Id': t.account_id } : {}),
-        Accept: 'application/json',
-        'User-Agent': 'LimitLight',
-      },
-      signal: requestSignal(signal),
-    });
-  } catch {
-    return failure('offline', 'Offline');
+  for (let retried = false; ; retried = true) {
+    try {
+      res = await fetch(USAGE_URL, {
+        headers: {
+          Authorization: `Bearer ${t.access_token}`,
+          ...(t.account_id ? { 'ChatGPT-Account-Id': t.account_id } : {}),
+          Accept: 'application/json',
+          'User-Agent': 'LimitLight',
+        },
+        signal: requestSignal(signal),
+      });
+    } catch {
+      return failure('offline', 'Offline');
+    }
+    if (retried || (res.status !== 401 && res.status !== 403)) break;
+    const renewed = await refreshTokens(auth, t.access_token, 'unauthorized_recovery', signal);
+    if (!renewed || renewed.access_token === t.access_token) break;
+    t = renewed;
   }
   if (res.status === 401 || res.status === 403) return failure('unauthorized', 'Login expired - run Codex once');
   if (res.status === 429) return rateLimited(res);

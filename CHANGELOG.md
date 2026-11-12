@@ -7,7 +7,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Android and Wear OS: Gradle skeleton in `android/` with the modules `:core` (pure Kotlin, generated design tokens, JUnit tests on the shared `fixtures/`), `:app` (phone) and `:wear` (`wearos/`, round Wear OS app). The apps are placeholders; no widget, Tile or provider code yet.
+
+- Android and Wear OS: `:core` state model, ported from the Windows app and covered by 30 JUnit tests: explicit provider states (stale data keeps its age), the rate-limit backoff (60 s doubling to 10 min, Retry-After, calm period, restart-safe snapshot), warn/crit levels (default 80/95), "highest risk" ordering for the phone widget, the pill's reset/age/status texts, and the secret-free watch snapshot (`/limitlight/snapshot`, version 1: unknown keys ignored, newer versions refused).
+
+### Changed
+
+- Android: `compileSdk` 37 (required by Compose 1.12); `targetSdk` stays 36 until the Play deadline is checked. Release builds shrink code and resources, and the apps opt out of cloud backup and device transfer.
+- `.gitignore` no longer ignores `android/` and `wearos/`, so the Android and Wear OS projects are tracked.
 
 ## Windows 2.1.1 - 2026-11-11
 

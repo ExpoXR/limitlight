@@ -9,6 +9,10 @@ const { PROVIDERS, byId } = require('./src/providers');
 const { lastLocalActivity, RECENT_MS } = require('./src/activity');
 const llm = require('./src/llm');
 const { claudeTokens, codexTokens, startOfToday } = require('./src/tokens');
+const { claudeHome } = require('./src/claude');
+const { codexHome } = require('./src/codex');
+const { geminiHome } = require('./src/providers/gemini');
+const { resetCaches, pathLookupHealthy, findCli, claudeDir, codexDir } = require('./src/paths');
 const accounts = require('./src/accounts');
 const ollama = require('./src/ollama');
 const { log, logPath, redact, clear: logClear } = require('./src/log');
@@ -330,6 +334,8 @@ async function pollOnce(p, signal) {
 
 // Applied only for the newest poll of this provider (the poller drops superseded ones).
 function apply(p, { linked, skipped, r, now }) {
+  const was = states[p.id] && states[p.id].status !== 'unlinked';
+  if (was !== linked) log('[detect]', p.id, linked ? 'linked' : 'unlinked');
   if (!linked) {
     backoff.reset(p.id);
     states[p.id] = ps.unlink();
@@ -430,8 +436,10 @@ function startPollers(cached = {}) {
 async function pollTokens() {
   try {
     tokensDay = startOfToday(Date.now());
-    tokensState.claude = claudeTokens();
-    tokensState.codex = codexTokens();
+    // Count from the folder each login actually lives in (Windows profile or a running WSL distro).
+    const [ch, xh] = await Promise.all([claudeHome(), codexHome()]);
+    tokensState.claude = claudeTokens(path.join(ch || claudeDir, 'projects'));
+    tokensState.codex = codexTokens(path.join(xh || codexDir, 'sessions'));
     push();
   } catch (e) {
     log.warn('[tokens]', String(e && e.message));
@@ -513,10 +521,13 @@ handle(fromIsland, 'get-appearance', appearance);
 // --- settings window
 handle(fromSettings, 'open-log-folder', () => shell.openPath(path.dirname(logPath())));
 // Support summary: versions, displays, status codes. Never secrets, request bodies, paths or hosts.
-handle(fromSettings, 'get-diagnostics', () => {
+handle(fromSettings, 'get-diagnostics', async () => {
   const now = Date.now();
   const mins = (t) => (t ? Math.round((now - t) / 60000) : null);
   const s = settings.load();
+  // Where a CLI's login was found, never the path itself: native (Windows profile) | wsl | none.
+  const homeFn = { claude: claudeHome, codex: codexHome, gemini: geminiHome };
+  const classify = (home) => (!home ? 'none' : /^\\\\wsl/i.test(home) ? 'wsl' : 'native');
   const d = {
     app: 'LimitLight',
     version: app.getVersion(),
@@ -524,9 +535,10 @@ handle(fromSettings, 'get-diagnostics', () => {
     os: `${os.platform()} ${os.release()} ${os.arch()}`,
     packaged: app.isPackaged,
     refreshSec: s.refreshSec,
+    pathLookup: pathLookupHealthy() ? 'ok' : 'failed',
     settingsRecovered: settings.wasRecovered(),
     displays: screen.getAllDisplays().map((x) => ({ bounds: x.bounds, workArea: x.workArea, scale: x.scaleFactor, selected: x.id === targetDisplay().id })),
-    providers: PROVIDERS.map((p) => {
+    providers: await Promise.all(PROVIDERS.map(async (p) => {
       const st = states[p.id] || ps.initial();
       return {
         id: p.id,
@@ -536,8 +548,9 @@ handle(fromSettings, 'get-diagnostics', () => {
         retryAt: st.error && st.error.retryAt ? new Date(st.error.retryAt).toISOString() : null,
         calmFloorSec: Math.round(backoff.floor(p.id) / 1000),
         enabled: cfgOf(p).enabled !== false,
+        ...(p.kind === 'cli' ? { cli: (await findCli(p.cli)) ? 'found' : 'missing', login: classify(homeFn[p.id] ? await homeFn[p.id]() : null) } : {}),
       };
-    }),
+    })),
     llms: s.llms.map((l) => {
       let upstream = 'invalid';
       try {
@@ -802,8 +815,12 @@ handle(fromSettings, 'open-external', (_e, url) => {
   if (allowedExternal(url)) shell.openExternal(url); // exact allowlist: only our own site
   return true;
 });
-// Re-detect logins and refresh; cached numbers stay visible (stale) if a provider fails.
-handle(fromSettings, 'recheck', () => refreshAll().then(() => undefined));
+// Re-detect logins and refresh; cached numbers stay visible (stale) if a provider fails. Clearing
+// the caches first means a just-installed CLI or a just-finished WSL sign-in shows up at once.
+handle(fromSettings, 'recheck', () => {
+  resetCaches();
+  return refreshAll().then(() => undefined);
+});
 listen(fromSettings, 'close-settings', () => {
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close();
 });

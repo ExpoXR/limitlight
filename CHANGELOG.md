@@ -18,6 +18,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - Android: `compileSdk` 37 (required by Compose 1.12); `targetSdk` stays 36 until the Play deadline is checked. Release builds shrink code and resources, and the apps opt out of cloud backup and device transfer.
 - `.gitignore` no longer ignores `android/` and `wearos/`, so the Android and Wear OS projects are tracked.
 
+### Fixed
+
+- Windows: on a fresh PC, Claude, Codex and Gemini often showed "Not linked" or "CLI not found" even after the CLI or the desktop app was installed. LimitLight now finds a CLI by its full path, trying the common install folders first (`~/.local/bin` for Claude's native installer, `%APPDATA%\npm`, and WinGet links) before the live PATH, so a CLI whose folder the installer never added to PATH is still found. Where several results are returned (for example an npm shim and its `.cmd`), the runnable one is chosen.
+- Windows: when no Claude Code CLI is installed, **Link** now signs in with the Claude Code that the Claude desktop app ships (`%APPDATA%\Claude\claude-code\<version>` or the MSIX install), newest version first. A stand-alone CLI is always preferred over it. The login is still read-only; LimitLight never writes or renews Claude's credentials.
+- Windows: a CLI signed in inside WSL is now recognised. Claude, Codex and Gemini logins, and their token counts, are read from `.claude`, `.codex` and `.gemini` in the home of each running WSL distro, in addition to the Windows profile. As before, only already-running distros are read, so a check never starts WSL.
+- Windows: Codex is recognised from its local session logs alone, so a ChatGPT login kept in the OS keyring (`cli_auth_credentials_store = keyring` or `auto`), or an API-key login with no `auth.json`, no longer shows as "Not linked".
+- Windows: the sign-in terminal now runs the CLI with `call` and its exact path, so an npm `.cmd` shim returns control to the script and its `pause`/errors stay visible, and a `%` in a folder name on PATH is no longer mangled.
+- Windows: GitHub Copilot's automatic `gh auth token` detection now uses the current PATH and the common install folders, so a `gh` installed after LimitLight started is found.
+- Windows: **Re-check** (and the LLM tab's **Detect**) now clear the CLI, PATH and WSL caches first, so a CLI or sign-in completed moments earlier is picked up at once instead of after the 30-second cache expires.
+- Windows: Settings > About > Diagnostics now reports, per CLI provider, whether the CLI was `found` and whether the login is `native`, `wsl` or `none`, plus whether the PowerShell PATH lookup succeeded. No file paths are included. A line is written to the log when a provider becomes linked or unlinked.
+- Windows: the PowerShell PATH lookup timeout was raised from 5 to 15 seconds, so a slow first run on a new PC (cold cache, antivirus scan) no longer silently falls back to the startup PATH.
+
 ## Windows 2.1.1 - 2026-11-11
 
 ### Fixed

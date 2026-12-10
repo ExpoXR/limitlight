@@ -461,7 +461,7 @@ function accountCard(a, reload) {
     b.onclick = async () => {
       const r = await api.connect(a.id);
       if (r && r.error) return toast(`Could not open a terminal: ${r.error}`, { warn: true, ms: 8000 });
-      toast(r && r.opened === 'install' ? 'Opened the install page. Install it, then press Link again.' : `A terminal opened. ${a.loginHint || ''}`, { ms: 12000 });
+      toast(r && r.opened === 'install' ? 'Opened the install page. Install it, then press Re-check.' : `A terminal opened. ${a.loginHint || ''}`, { ms: 12000 });
     };
     top.append(b);
   } else if (a.kind === 'local') {

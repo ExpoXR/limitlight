@@ -2,9 +2,11 @@ const fs = require('fs');
 const path = require('path');
 const { failure, requestSignal, retryAfterMs, rateLimited } = require('./provider-state');
 
-const { claudeDir } = require('./paths');
+const { claudeDir, findHome } = require('./paths');
 
-const CRED = path.join(claudeDir, '.credentials.json');
+const CRED = path.join(claudeDir, '.credentials.json'); // native file, watched in main.js
+// The folder holding the login: the Windows profile's ~/.claude, or a running WSL distro's.
+const claudeHome = () => findHome('.claude', claudeDir, ['.credentials.json']);
 const URL = 'https://api.anthropic.com/api/oauth/usage';
 
 function win(label, w, session) {
@@ -20,7 +22,8 @@ function parseUsage(j, plan, now = Date.now()) {
 }
 
 // Read-only: never refreshes or writes credentials. Token stays in this process.
-async function fetchClaude({ cred = CRED, signal, now = Date.now() } = {}) {
+async function fetchClaude({ cred, signal, now = Date.now() } = {}) {
+  if (!cred) cred = path.join((await claudeHome()) || claudeDir, '.credentials.json');
   let oauth;
   try {
     oauth = JSON.parse(fs.readFileSync(cred, 'utf8')).claudeAiOauth;
@@ -50,4 +53,4 @@ async function fetchClaude({ cred = CRED, signal, now = Date.now() } = {}) {
   }
 }
 
-module.exports = { fetchClaude, parseUsage, retryAfterMs, CRED };
+module.exports = { fetchClaude, parseUsage, retryAfterMs, CRED, claudeHome };

@@ -2,17 +2,22 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { failure, requestSignal, rateLimited } = require('../provider-state');
+const { findHome } = require('../paths');
 
-const CRED = path.join(os.homedir(), '.gemini', 'oauth_creds.json');
+const GEMINI_DIR = path.join(os.homedir(), '.gemini');
+const CRED = path.join(GEMINI_DIR, 'oauth_creds.json'); // native file, watched in main.js
+// The folder holding the login: the Windows profile's ~/.gemini, or a running WSL distro's.
+const geminiHome = () => findHome('.gemini', GEMINI_DIR, ['oauth_creds.json']);
 const API = 'https://cloudcode-pa.googleapis.com/v1internal';
 
-const creds = () => {
+const readCreds = (dir) => {
   try {
-    return JSON.parse(fs.readFileSync(CRED, 'utf8'));
+    return JSON.parse(fs.readFileSync(path.join(dir, 'oauth_creds.json'), 'utf8'));
   } catch {
     return null;
   }
 };
+const creds = async () => readCreds((await geminiHome()) || GEMINI_DIR);
 
 async function post(method, token, body, signal) {
   return fetch(`${API}:${method}`, {
@@ -31,7 +36,8 @@ const httpFail = (res) =>
       ? rateLimited(res)
       : failure('unknown', `HTTP ${res.status}`);
 
-async function fetchGemini({ creds: c = creds(), now = Date.now(), signal } = {}) {
+async function fetchGemini({ creds: c, now = Date.now(), signal } = {}) {
+  if (c === undefined) c = await creds();
   if (!c || !c.access_token) return failure('not_linked', 'Not linked');
   if (c.expiry_date && c.expiry_date < now) return failure('unauthorized', 'Token expired - run gemini once');
   let la, q;
@@ -64,4 +70,4 @@ async function fetchGemini({ creds: c = creds(), now = Date.now(), signal } = {}
   }
 }
 
-module.exports = { CRED, fetchGemini, isLinked: () => !!creds()?.access_token };
+module.exports = { CRED, fetchGemini, geminiHome, isLinked: async () => !!(await creds())?.access_token };

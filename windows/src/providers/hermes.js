@@ -4,10 +4,10 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFile } = require('child_process');
 const { failure } = require('../provider-state');
 const { openReadOnly, walActivity } = require('../sqlite');
 const { startOfToday } = require('../tokens');
+const { wslHomes } = require('../paths');
 
 const LOCAL = [
   process.env.HERMES_HOME,
@@ -15,29 +15,11 @@ const LOCAL = [
   path.join(os.homedir(), '.hermes'),
 ].filter(Boolean);
 
-// WSL: only distros that are already running, so a check never boots a WSL VM. Cached for 5 min.
-let wslCache = { at: 0, homes: [] };
-function wslHomes() {
-  if (process.platform !== 'win32' || Date.now() - wslCache.at < 300000) return Promise.resolve(wslCache.homes);
-  return new Promise((res) =>
-    execFile('wsl.exe', ['-l', '-q', '--running'], { windowsHide: true, timeout: 5000, encoding: 'buffer' }, (err, out) => {
-      const homes = [];
-      // wsl.exe writes UTF-16LE
-      for (const d of err ? [] : out.toString('utf16le').replace(/\0/g, '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
-        const base = `\\\\wsl.localhost\\${d}\\home`;
-        try {
-          for (const u of fs.readdirSync(base)) homes.push(path.join(base, u, '.hermes'));
-        } catch {}
-      }
-      wslCache = { at: Date.now(), homes };
-      res(homes);
-    })
-  );
-}
-
-// Every state.db found (native and WSL can both exist; their numbers are added up).
+// Every state.db found (native and WSL can both exist; their numbers are added up). WSL homes come
+// from the shared path helper (running distros only, so a check never boots a WSL VM).
 async function dbs() {
-  const dirs = [...new Set([...LOCAL, ...(await wslHomes())])];
+  const wsl = (await wslHomes()).map((h) => path.join(h, '.hermes'));
+  const dirs = [...new Set([...LOCAL, ...wsl])];
   return dirs.map((d) => path.join(d, 'state.db')).filter((f) => fs.existsSync(f));
 }
 

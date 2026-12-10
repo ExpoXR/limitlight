@@ -18,6 +18,17 @@ telemetry**. It talks to the AI providers you linked, and to nothing else.
 | Ollama app | `%LOCALAPPDATA%\Ollama\db.sqlite` (or `%APPDATA%`) | only the role, length and time of each chat message, plus the latest model name, read-only. The message text itself is never read into LimitLight. Nothing is sent anywhere. |
 | OpenRouter | the key you paste | the key, to ask OpenRouter for your credits. |
 
+The `~/.claude`, `~/.codex` and `~/.gemini` folders above are also looked for inside any **running**
+WSL distro (at `\\wsl.localhost\<distro>\home\<user>\...`), so a CLI you signed in to under WSL is
+recognised. LimitLight never starts a WSL distro to do this; it only reads ones already running.
+Codex is also recognised from its session logs alone, so a login kept in the Windows Credential
+store (not in `auth.json`) still works.
+
+When you press **Link** for Claude and no Claude Code CLI is installed, LimitLight runs the Claude
+Code that the Claude desktop app ships (under `%APPDATA%\Claude\claude-code\`), in a visible
+terminal, so you can sign in. It is the same signed Anthropic program the desktop app runs itself;
+nothing is downloaded, and Claude's login is only read, never written.
+
 ## Network calls
 
 | Provider | Endpoint | Status |

@@ -1,17 +1,20 @@
 const { execFile } = require('child_process');
 const secrets = require('../secrets');
 const { failure, requestSignal, rateLimited } = require('../provider-state');
+const { findCli } = require('../paths');
 
 let ghCache = { at: 0, token: null };
 
-function ghToken() {
-  if (Date.now() - ghCache.at < 60000) return Promise.resolve(ghCache.token);
-  return new Promise((res) =>
-    execFile('gh', ['auth', 'token'], { windowsHide: true, timeout: 5000 }, (err, out) => {
-      ghCache = { at: Date.now(), token: err ? null : String(out).trim() || null };
-      res(ghCache.token);
-    })
-  );
+// Find gh with the fresh PATH (and known install folders), so a gh installed after LimitLight
+// started is still used, then run the exact binary.
+async function ghToken() {
+  if (Date.now() - ghCache.at < 60000) return ghCache.token;
+  const gh = await findCli('gh');
+  const token = gh
+    ? await new Promise((res) => execFile(gh, ['auth', 'token'], { windowsHide: true, timeout: 5000 }, (err, out) => res(err ? null : String(out).trim() || null)))
+    : null;
+  ghCache = { at: Date.now(), token };
+  return token;
 }
 
 const getToken = async () => secrets.get('copilot') || (await ghToken());

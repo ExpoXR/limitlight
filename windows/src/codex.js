@@ -2,10 +2,14 @@ const fs = require('fs');
 const path = require('path');
 const { failure, requestSignal, rateLimited } = require('./provider-state');
 
-const { codexDir } = require('./paths');
+const { codexDir, findHome } = require('./paths');
 
 const ROOT = path.join(codexDir, 'sessions');
-const AUTH = path.join(codexDir, 'auth.json');
+const AUTH = path.join(codexDir, 'auth.json'); // native file, watched in main.js
+// The folder holding the login and/or session logs: the Windows profile's ~/.codex, or a running
+// WSL distro's. `sessions` alone is enough: a keyring/auto store or an API-key login leaves no
+// auth.json, but the local session logs still carry usage.
+const codexHome = () => findHome('.codex', codexDir, ['auth.json', 'sessions']);
 // Same endpoint the Codex CLI reads for its own /status. Unofficial: shape may change.
 const USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage';
 const LOCAL_FRESH_MS = 15 * 60000;
@@ -236,7 +240,12 @@ async function fetchCodexCloud({ auth = AUTH, signal, now = Date.now() } = {}) {
 // Cloud first: it is account-wide, so Codex running on a server or another PC moves the numbers.
 // Local session logs are the fallback when there is no ChatGPT login, or when the cloud call fails
 // while this PC's logs are fresh (Codex running here right now).
-async function fetchCodexAny({ signal, auth, root = ROOT, now = Date.now() } = {}) {
+async function fetchCodexAny({ signal, auth, root, now = Date.now() } = {}) {
+  if (!auth || !root) {
+    const home = (await codexHome()) || codexDir;
+    auth = auth || path.join(home, 'auth.json');
+    root = root || path.join(home, 'sessions');
+  }
   const cloud = await fetchCodexCloud({ auth, signal, now });
   if (cloud.ok) return cloud;
   const local = fetchCodex(root, now);
@@ -245,4 +254,4 @@ async function fetchCodexAny({ signal, auth, root = ROOT, now = Date.now() } = {
   return cloud;
 }
 
-module.exports = { AUTH, fetchCodex, fetchCodexCloud, fetchCodexAny, parseCloudUsage, lastRateLimits };
+module.exports = { AUTH, fetchCodex, fetchCodexCloud, fetchCodexAny, parseCloudUsage, lastRateLimits, codexHome };

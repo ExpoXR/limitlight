@@ -2,9 +2,8 @@
 // { ok: false, error: { code, message, retryAfterMs? } } (see provider-state.js).
 //   windows: [{ label, pct|null, resetsAt?, note?, session? }]
 // `session: true` marks the short (5h/daily) window used for the orbit animation + collapsed pill.
-const fs = require('fs');
-const { fetchClaude, CRED: CLAUDE_CRED } = require('../claude');
-const { fetchCodexAny, AUTH: CODEX_AUTH } = require('../codex');
+const { fetchClaude, CRED: CLAUDE_CRED, claudeHome } = require('../claude');
+const { fetchCodexAny, AUTH: CODEX_AUTH, codexHome } = require('../codex');
 const { fetchOpenRouter, isLinked: orLinked } = require('./openrouter');
 const { fetchCopilot, isLinked: cpLinked } = require('./copilot');
 const { fetchGemini, isLinked: gmLinked, CRED: GEMINI_CRED } = require('./gemini');
@@ -19,18 +18,23 @@ const { fetchOllamaApp, isLinked: olLinked } = require('./ollama-app');
 const PASTE_HINT = 'Finish the sign-in in your browser. If the terminal asks for a code, paste it with Ctrl+V (Windows Terminal) or a right-click (classic console).';
 const PROVIDERS = [
   {
-    id: 'claude', name: 'Claude', color: '#e8855a', kind: 'cli', cli: 'claude', loginCmd: 'claude auth login',
+    id: 'claude', name: 'Claude', color: '#e8855a', kind: 'cli', cli: 'claude', loginArgs: 'auth login',
     // usage endpoint rate-limits hard: ~1 call / 2 min observed, community reports 5 min still limited
     installUrl: 'https://claude.com/product/claude-code', minSec: 180, tokens: true,
     credFile: CLAUDE_CRED, loginHint: PASTE_HINT,
-    isLinked: () => fs.existsSync(CLAUDE_CRED),
+    help: 'Reads the Claude Code login (~/.claude). No CLI? Link uses the Claude Code the Claude desktop app ships. A login made inside WSL is read while that distro is running.',
+    // a login in the Windows profile or a running WSL distro; Claude needs .credentials.json (the
+    // usage endpoint has no log fallback), so logs alone never count
+    isLinked: async () => !!(await claudeHome()),
     fetch: (o) => fetchClaude(o),
   },
   {
-    id: 'codex', name: 'Codex', color: '#6ee7b7', kind: 'cli', cli: 'codex', loginCmd: 'codex login',
+    id: 'codex', name: 'Codex', color: '#6ee7b7', kind: 'cli', cli: 'codex', loginArgs: 'login',
     installUrl: 'https://github.com/openai/codex', minSec: 60, tokens: true, // account usage from the cloud
     credFile: CODEX_AUTH, loginHint: PASTE_HINT,
-    isLinked: () => fs.existsSync(CODEX_AUTH),
+    // a ChatGPT login (auth.json) or just session logs, in the Windows profile or a running WSL
+    // distro; logs alone cover a keyring/auto store or an API-key login via the local fallback
+    isLinked: async () => !!(await codexHome()),
     fetch: (o) => fetchCodexAny(o),
   },
   {
@@ -46,7 +50,7 @@ const PROVIDERS = [
     isLinked: cuLinked, fetch: (o) => fetchCursor(o),
   },
   {
-    id: 'gemini', name: 'Gemini CLI', color: '#38bdf8', kind: 'cli', cli: 'gemini', loginCmd: 'gemini',
+    id: 'gemini', name: 'Gemini CLI', color: '#38bdf8', kind: 'cli', cli: 'gemini', loginArgs: '',
     installUrl: 'https://github.com/google-gemini/gemini-cli', minSec: 60, beta: true,
     credFile: GEMINI_CRED, loginHint: 'In the terminal choose "Login with Google" and finish in your browser, then type /quit.',
     isLinked: gmLinked, fetch: (o) => fetchGemini(o),

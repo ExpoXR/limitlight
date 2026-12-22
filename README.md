@@ -1,5 +1,7 @@
 # LimitLight
 
+![LimitLight for Windows: the open panel with Claude and Codex usage, the small pill and the idle circle](windows/docs/cover.png)
+
 **The light that watches your AI limits.** Free and open source (MIT), made by
 [ExpoXR](https://expoxr.com).
 

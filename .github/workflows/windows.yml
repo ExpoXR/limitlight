@@ -40,6 +40,7 @@ jobs:
             windows/dist/smoke.png
             windows/dist/shots/**
           if-no-files-found: ignore
+          retention-days: 1 # installers are big; releases keep their own copy
       # A release tag sets the version: windows-v2.0.0 -> 2.0.0
       - name: Version from tag
         if: startsWith(github.ref, 'refs/tags/windows-v')
@@ -62,6 +63,7 @@ jobs:
         with:
           name: LimitLight-Setup
           path: windows/dist/LimitLight-Setup-*.exe
+          retention-days: 1
 
   release:
     if: startsWith(github.ref, 'refs/tags/windows-v')

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="192"
+    android:viewportHeight="192">
+    <!-- Static Tile picker preview: concentric LimitLight arcs on ExpoTokens.Dark.page (#121320). -->
+    <path
+        android:fillColor="#FF121320"
+        android:pathData="M96,0a96,96 0 1,0 0,192a96,96 0 1,0 0,-192z" />
+    <!-- Outer track + amber arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF252845"
+        android:strokeWidth="10"
+        android:pathData="M96,18a78,78 0 1,0 0,156a78,78 0 1,0 0,-156z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFF6A800"
+        android:strokeLineCap="round"
+        android:strokeWidth="10"
+        android:pathData="M96,18a78,78 0 1,1 -72.8,105.6" />
+    <!-- Middle track + indigo arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF252845"
+        android:strokeWidth="9"
+        android:pathData="M96,34a62,62 0 1,0 0,124a62,62 0 1,0 0,-124z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF6174E8"
+        android:strokeLineCap="round"
+        android:strokeWidth="9"
+        android:pathData="M96,34a62,62 0 0,1 53.7,93" />
+    <!-- Inner track + highlight arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF252845"
+        android:strokeWidth="8"
+        android:pathData="M96,50a46,46 0 1,0 0,92a46,46 0 1,0 0,-92z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFDCB61"
+        android:strokeLineCap="round"
+        android:strokeWidth="8"
+        android:pathData="M96,50a46,46 0 0,1 45,36.8" />
+</vector>

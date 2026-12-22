@@ -1,0 +1,6 @@
+{"type":"user","timestamp":"2026-11-06T09:00:00Z","message":{"role":"user","content":"hi"}}
+{"type":"assistant","timestamp":"2026-11-06T09:00:05Z","requestId":"req_test_1","message":{"id":"msg_test_1","role":"assistant","usage":{"input_tokens":100,"output_tokens":50,"cache_creation_input_tokens":1000,"cache_read_input_tokens":5000}}}
+{"type":"assistant","timestamp":"2026-11-06T09:00:05Z","requestId":"req_test_1","message":{"id":"msg_test_1","role":"assistant","usage":{"input_tokens":100,"output_tokens":50,"cache_creation_input_tokens":1000,"cache_read_input_tokens":5000}}}
+{"type":"assistant","timestamp":"2026-11-03T10:00:00Z","requestId":"req_test_2","message":{"id":"msg_test_2","role":"assistant","usage":{"input_tokens":200,"output_tokens":300}}}
+{"type":"assistant","timestamp":"2026-10-20T10:00:00Z","requestId":"req_test_3","message":{"id":"msg_test_3","role":"assistant","usage":{"input_tokens":7000,"output_tokens":7000}}}
+{"type":"assistant","usage" broken line

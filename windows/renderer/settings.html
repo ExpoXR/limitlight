@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en" data-expo-product="limitlight" data-expo-profile="workspace">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'" />
+<title>LimitLight - Settings</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="expoxr-system.css" />
+<link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="Settings sections">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span><span>LimitLight</span></div>
+    <div class="ex-nav" role="tablist" aria-orientation="vertical" id="tabs">
+      <button class="ex-nav__item" role="tab" id="tab-display" aria-controls="display" aria-selected="true">Display</button>
+      <button class="ex-nav__item" role="tab" id="tab-appearance" aria-controls="appearance" aria-selected="false" tabindex="-1">Appearance</button>
+      <button class="ex-nav__item" role="tab" id="tab-accounts" aria-controls="accounts" aria-selected="false" tabindex="-1">Accounts</button>
+      <button class="ex-nav__item" role="tab" id="tab-llms" aria-controls="llms" aria-selected="false" tabindex="-1">LLMs</button>
+      <button class="ex-nav__item" role="tab" id="tab-refresh" aria-controls="refresh" aria-selected="false" tabindex="-1">Refresh</button>
+      <button class="ex-nav__item" role="tab" id="tab-about" aria-controls="about" aria-selected="false" tabindex="-1">About</button>
+    </div>
+    <div class="side-foot">
+      <span class="ex-wordmark" aria-label="ExpoXR">EXPO<span class="ex-wordmark__xr">XR</span></span>
+      <p class="ex-helper">LimitLight <span data-ver></span></p>
+    </div>
+  </nav>
+
+  <main>
+    <header class="steps" id="steps" hidden>
+      <p class="ex-kicker" id="stepcount"></p>
+      <ol id="steplist"></ol>
+    </header>
+
+    <div class="content">
+      <!-- first-run only -->
+      <section class="pane" id="welcome" role="region" aria-labelledby="welcome-h" hidden>
+        <h1 id="welcome-h">Welcome to LimitLight</h1>
+        <p class="lead">A small light at the top of your screen that shows how much of your AI limits you have used: Claude, Codex, GitHub Copilot, Cursor, Gemini, Antigravity, Hermes Agent, OpenRouter and your own local LLMs.</p>
+        <ul class="facts">
+          <li><strong>Hover</strong> the pill to see details. <strong>Click</strong> it or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> to keep it open.</li>
+          <li>Logins stay in the official tools. Keys you paste are stored encrypted on this PC.</li>
+          <li>Nothing is sent to anyone except the AI providers themselves.</li>
+        </ul>
+        <p class="ex-helper">Setup takes about a minute. You can close this window and continue later from the tray icon.</p>
+      </section>
+
+      <section class="pane" id="display" role="tabpanel" aria-labelledby="tab-display">
+        <h1>Display</h1>
+        <p class="lead">Choose which screen LimitLight appears on.</p>
+        <div class="ex-alert ex-alert--warning" id="recovered" role="status" hidden>
+          <p class="ex-alert__title">Settings restored</p>
+          <p class="ex-alert__body">Your settings file was damaged or incomplete, so LimitLight restored the last saved copy. Please check your choices.</p>
+        </div>
+        <div id="map" role="radiogroup" aria-label="Screens"></div>
+        <p class="ex-helper" id="hint" aria-live="polite"></p>
+        <label class="check"><input type="checkbox" id="auto" /> Start automatically with Windows</label>
+        <p class="ex-helper">Hover the pill to expand it. Click it or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> to keep it open.</p>
+      </section>
+
+      <section class="pane" id="appearance" role="tabpanel" aria-labelledby="tab-appearance" hidden>
+        <h1>Appearance</h1>
+        <p class="lead">The look of this window and of the pill.</p>
+
+        <h2>Settings window</h2>
+        <div class="field-row" role="radiogroup" aria-labelledby="theme-l">
+          <span class="ex-label" id="theme-l">Theme</span>
+          <div class="seg">
+            <label><input type="radio" name="theme" value="dark" /> Dark</label>
+            <label><input type="radio" name="theme" value="light" /> Light</label>
+          </div>
+        </div>
+
+        <h2>Pill</h2>
+        <div class="preview" aria-hidden="true"><div id="pv"><span><i class="d"></i>62%</span><span><i class="d d2"></i>34%</span></div></div>
+        <div class="field-row">
+          <label class="ex-label" for="gcolor">Glass color</label>
+          <div class="ctl"><input type="color" id="gcolor" /><code id="gcolorv"></code></div>
+        </div>
+        <div class="field-row">
+          <label class="ex-label" for="grim">Border color</label>
+          <div class="ctl"><input type="color" id="grim" aria-describedby="grim-h" /><code id="grimv"></code></div>
+        </div>
+        <p class="ex-helper indent" id="grim-h">The thin edge and the light reflection on top of the pill. White by default.</p>
+        <div class="field-row">
+          <label class="ex-label" for="galpha">Opacity</label>
+          <div class="ctl"><input type="range" id="galpha" min="20" max="100" aria-describedby="galpha-h" /><code id="galphav"></code></div>
+        </div>
+        <p class="ex-helper indent" id="galpha-h">20% = most see-through (numbers stay readable), 100% = solid. Final color: <code id="rgba"></code></p>
+        <div class="field-row">
+          <label class="ex-label" for="gradius">Corner radius</label>
+          <div class="ctl"><input type="range" id="gradius" min="0" max="24" step="1" aria-describedby="gradius-h" /><code id="gradiusv"></code></div>
+        </div>
+        <p class="ex-helper indent" id="gradius-h">0 = square corners, 24 = fully round. The open panel uses one and a half times this value.</p>
+        <div class="indent"><button class="ex-button ex-button--secondary ex-button--sm" id="greset">Reset look to default</button></div>
+
+        <h2>Warnings</h2>
+        <div class="field-row">
+          <label class="ex-label" for="warn">Nearing limit at</label>
+          <div class="ctl"><input class="ex-field num" type="number" id="warn" min="1" max="99" aria-describedby="thr-e" /> %</div>
+        </div>
+        <div class="field-row">
+          <label class="ex-label" for="crit">Critical at</label>
+          <div class="ctl"><input class="ex-field num" type="number" id="crit" min="2" max="100" aria-describedby="thr-e" /> %</div>
+        </div>
+        <p class="ex-error indent" id="thr-e" aria-live="polite"></p>
+        <fieldset class="glowack">
+          <legend class="ex-label">Stop the warning glow</legend>
+          <label class="check"><input type="checkbox" id="ackhover" /> when I point at the pill</label>
+          <label class="check"><input type="checkbox" id="ackopen" /> when I open the pill (click or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd>)</label>
+          <div class="check">
+            <input type="checkbox" id="acktimer" aria-label="after a time" />
+            <label for="acktimer">after</label>
+            <input class="ex-field num" type="number" id="ackval" min="1" max="1440" aria-label="Amount" />
+            <select class="ex-field unit" id="ackunit" aria-label="Unit"><option value="1">seconds</option><option value="60">minutes</option></select>
+          </div>
+          <p class="ex-helper">The "Nearing limit" / "Critical" text stays. The glow comes back when usage rises to the next level or another AI gets there, and after the limit resets.</p>
+        </fieldset>
+
+        <h2>Activity</h2>
+        <label class="check"><input type="checkbox" id="orbit" /> Show a light running round the pill while an AI is working</label>
+        <p class="ex-helper">When several AIs work at once, the light's trail carries all their colors, in pill order.</p>
+
+        <h2>Out of the way</h2>
+        <label class="check"><input type="checkbox" id="idlecircle" aria-describedby="idlecircle-h" /> Shrink to a small circle while no AI is working</label>
+        <p class="ex-helper" id="idlecircle-h">Shrinks 30 seconds after the last activity. Claude, Codex, Hermes, the Ollama app and your LLM servers count at once; other AIs only when their usage goes up.</p>
+        <label class="check"><input type="checkbox" id="autohide" aria-describedby="autohide-h" /> Hide at the top of the screen until I point at it</label>
+        <p class="ex-helper" id="autohide-h">About 10% stays visible. Move the mouse to the top edge, or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd>, to bring it back.</p>
+
+        <h2>Order and size</h2>
+        <div class="field-row">
+          <label class="ex-label" for="maxvis">Collapsed pill shows</label>
+          <div class="ctl"><input class="ex-field num" type="number" id="maxvis" min="1" max="12" /> items, then +N</div>
+        </div>
+        <p class="ex-helper">Pill order (the first ones also lead the activity light):</p>
+        <ol class="order" id="order" aria-label="Pill order"></ol>
+      </section>
+
+      <section class="pane" id="accounts" role="tabpanel" aria-labelledby="tab-accounts" hidden>
+        <h1>Accounts</h1>
+        <p class="lead">Your cloud AI subscriptions and API keys. Only linked accounts appear on the pill. Logins happen in the official tools; keys you paste are stored encrypted on this PC. AI running on this PC is under <a href="#" id="to-llms">LLMs</a>.</p>
+        <div id="acc" class="stack"></div>
+        <div><button class="ex-button ex-button--secondary" id="recheck">Re-check status</button></div>
+      </section>
+
+      <section class="pane" id="llms" role="tabpanel" aria-labelledby="tab-llms" hidden>
+        <h1>LLMs</h1>
+        <p class="lead">AI running on this PC, whether it uses local or cloud models. Cloud subscriptions are under <a href="#" id="to-accounts">Accounts</a>.</p>
+
+        <h2>Apps on this PC</h2>
+        <p class="ex-helper">Read from each app's own history. Nothing to set up: open the app once, then Detect.</p>
+        <div id="localapps" class="stack"></div>
+
+        <h2>Servers</h2>
+        <p class="ex-helper">For any program that talks to an LLM server (Ollama, LM Studio, llama.cpp, vLLM, Jan, any OpenAI-compatible API). Each server gets a LimitLight address; programs that use it are counted.</p>
+        <div id="llmlist" class="stack"></div>
+        <details class="ex-card add-llm" id="laddbox">
+          <summary><span class="plus" aria-hidden="true">+</span> Add LLM</summary>
+          <div class="stack-sm">
+            <div class="ctl"><button class="ex-button ex-button--secondary ex-button--sm" id="ldetect">Find local servers</button><span class="ex-helper" id="ldetectmsg" aria-live="polite"></span></div>
+            <ul class="found" id="lfound" aria-label="Servers found on this PC"></ul>
+            <p class="ex-helper">Or enter one yourself:</p>
+            <div class="field-row">
+              <label class="ex-label" for="lname">Name</label>
+              <div class="ctl"><input class="ex-field" type="text" id="lname" maxlength="40" placeholder="e.g. Llama 3 on my PC" /></div>
+            </div>
+            <div class="field-row">
+              <label class="ex-label" for="lurl">Server address</label>
+              <div class="ctl"><input class="ex-field" type="text" id="lurl" placeholder="http://localhost:11434" aria-describedby="lerr" /></div>
+            </div>
+            <div class="field-row">
+              <label class="ex-label" for="lcolor">Color on the pill</label>
+              <div class="ctl"><input type="color" id="lcolor" /><code id="lcolorv"></code></div>
+            </div>
+            <div class="chips indent" id="lpresets" aria-label="Common servers"></div>
+            <p class="ex-error indent" id="lerr" aria-live="polite"></p>
+            <div class="indent"><button class="ex-button" id="ladd">Add LLM</button></div>
+          </div>
+        </details>
+        <div class="field-row">
+          <label class="ex-label" for="idle">Give up after</label>
+          <div class="ctl"><input class="ex-field num" type="number" id="idle" min="30" max="3600" aria-describedby="idle-h" /> seconds of silence</div>
+        </div>
+        <p class="ex-helper indent" id="idle-h">How long a server may send nothing before the request is stopped. Raise it for slow, long answers.</p>
+        <p class="ex-helper">Only local counting: nothing is sent anywhere except to the server you entered. Requests from web pages are refused unless the LLM has an access token. If a server reports no token counts, they are estimated (shown with ~).</p>
+      </section>
+
+      <section class="pane" id="refresh" role="tabpanel" aria-labelledby="tab-refresh" hidden>
+        <h1>Auto refresh</h1>
+        <p class="lead">How often usage numbers update.</p>
+        <div class="field-row">
+          <label class="ex-label" for="rval">Every</label>
+          <div class="ctl">
+            <input class="ex-field num" type="number" id="rval" min="1" step="1" aria-describedby="rerr" />
+            <select class="ex-field unit" id="runit" aria-label="Unit"><option value="1">seconds</option><option value="60">minutes</option><option value="3600">hours</option></select>
+          </div>
+        </div>
+        <p class="ex-error indent" id="rerr" aria-live="polite"></p>
+        <div class="chips indent" id="chips" aria-label="Quick choices"></div>
+        <div class="ex-data-panel">
+          <div class="ex-data-panel__header"><h2>Per provider</h2><button class="ex-button ex-button--sm" id="refreshnow">Refresh now</button></div>
+          <table class="ex-table"><thead><tr><th scope="col">Provider</th><th scope="col">Every</th><th scope="col">Next update</th></tr></thead><tbody id="sched"></tbody></table>
+        </div>
+        <p class="ex-helper">Usage comes from each provider's cloud, so work on other PCs or servers counts too. Network providers are never asked more often than every 60 seconds, and slow down by themselves after being rate limited.</p>
+      </section>
+
+      <section class="pane" id="about" role="tabpanel" aria-labelledby="tab-about" hidden>
+        <h1 class="sr-only">About</h1>
+        <div class="about">
+          <span class="mark big" aria-hidden="true"><i></i><i></i></span>
+          <p class="logo">LimitLight</p>
+          <p class="ex-helper">Version <span data-ver></span></p>
+          <p class="tag">The light that watches your AI limits.</p>
+          <p>A floating pill for Windows that shows your Claude, Codex and other AI usage at a glance.</p>
+          <p class="ex-kicker">Made by</p>
+          <a href="#" class="ext xr" aria-label="ExpoXR website"><span class="ex-wordmark">EXPO<span class="ex-wordmark__xr">XR</span></span></a>
+          <p><a href="#" class="ext link">expoxr.com</a></p>
+          <p class="ex-helper">Reads usage with your own sign-ins and keys, only from each provider. Nothing is sent to anyone else.</p>
+          <div class="ex-cluster center">
+            <button class="ex-button ex-button--secondary ex-button--sm" id="logs">Open log folder</button>
+            <button class="ex-button ex-button--secondary ex-button--sm" id="clearlog">Clear log</button>
+            <button class="ex-button ex-button--secondary ex-button--sm" id="diag">Copy diagnostics</button>
+          </div>
+          <p class="ex-helper" id="diagmsg" aria-live="polite">Diagnostics contain versions, screens and status codes only: no keys, tokens, prompts or file paths.</p>
+        </div>
+      </section>
+
+      <section class="pane" id="finish" role="region" aria-labelledby="finish-h" hidden>
+        <h1 id="finish-h">All set</h1>
+        <p class="lead">LimitLight is running. Here is what you chose:</p>
+        <dl class="summary" id="summary"></dl>
+        <p class="ex-helper">Change anything later from the tray icon &gt; Settings.</p>
+      </section>
+    </div>
+
+    <footer class="foot">
+      <button class="ex-button ex-button--ghost" id="back" hidden>Back</button>
+      <span class="grow"></span>
+      <button class="ex-button" id="next" hidden>Next</button>
+      <button class="ex-button" id="done">Close</button>
+    </footer>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog class="ex-dialog" id="confirm" aria-labelledby="confirm-t">
+  <form method="dialog">
+    <div class="ex-dialog__header"><h2 id="confirm-t" class="flush"></h2></div>
+    <div class="ex-dialog__body"><p id="confirm-b"></p></div>
+    <div class="ex-dialog__footer">
+      <button class="ex-button ex-button--secondary" value="cancel">Cancel</button>
+      <button class="ex-button ex-button--danger" value="ok" id="confirm-ok"></button>
+    </div>
+  </form>
+</dialog>
+<script src="settings.js"></script>
+</body>
+</html>

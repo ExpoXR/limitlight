@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LimitLight</string>
+    <string name="tile_label">AI Limits</string>
+    <string name="tile_description">Concentric AI usage rings and status synced from your phone</string>
+    <string name="complication_label">AI Limit</string>
+    <string name="complication_config_title">Choose AI limit</string>
+    <string name="complication_auto_label">Highest risk</string>
+    <string name="complication_auto_subtitle">Auto-follows top usage</string>
+</resources>

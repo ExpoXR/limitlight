@@ -24,11 +24,11 @@ import com.expoxr.limitlight.core.model.Status
 import com.expoxr.limitlight.core.model.Theme
 import com.expoxr.limitlight.core.model.fmtAgo
 import com.expoxr.limitlight.core.model.highestRisk
-import com.expoxr.limitlight.core.model.level
 import com.expoxr.limitlight.core.model.levelText
 import com.expoxr.limitlight.core.model.parseHexColor
 import com.expoxr.limitlight.core.model.selectTileRings
 import com.expoxr.limitlight.core.model.sessionWindow
+import com.expoxr.limitlight.core.model.windows
 import kotlin.math.roundToInt
 
 /**
@@ -238,12 +238,23 @@ object LimitLightTileLayout {
     ): LayoutElementBuilders.LayoutElement {
         val entries = snapshot.providers.map { it.toEntry() }.filter { it.state.status != Status.UNLINKED }
         val hero = highestRisk(entries) ?: entries.first()
-        val sw = hero.state.sessionWindow
-        val heroPct = sw?.pct
+        val sessionWin = hero.state.sessionWindow
+        val worstWin = hero.state.windows.maxByOrNull { it.pct ?: -1.0 }
+        val heroWindow = when {
+            worstWin == null -> sessionWin
+            sessionWin?.pct != null && worstWin.pct != null && sessionWin.pct == worstWin.pct -> sessionWin
+            else -> worstWin
+        }
+        val heroPct = heroWindow?.pct
         val heroLevel = if (hero.state.status == Status.CURRENT || hero.state.status == Status.STALE) {
-            hero.state.level(snapshot.thresholds)
+            snapshot.thresholds.level(heroPct)
         } else {
             Level.NORMAL
+        }
+        val heroTitle = if (heroWindow != null && heroWindow != sessionWin && heroWindow.label.isNotBlank()) {
+            "${hero.name} · ${heroWindow.label}"
+        } else {
+            hero.name
         }
         val heroStale = hero.state.status == Status.STALE
 
@@ -294,7 +305,7 @@ object LimitLightTileLayout {
                     .build(),
             )
             .addContent(
-                tileText(hero.name, sizeSp = 11f, colorArgb = colors.muted, bold = false),
+                tileText(heroTitle, sizeSp = 11f, colorArgb = colors.muted, bold = false),
             )
             .addContent(
                 tileText(pctText, sizeSp = 24f, colorArgb = pctColor, bold = true),

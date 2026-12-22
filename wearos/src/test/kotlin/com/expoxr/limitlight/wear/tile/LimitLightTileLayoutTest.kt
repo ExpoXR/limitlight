@@ -84,4 +84,34 @@ class LimitLightTileLayoutTest {
             ),
         )
     }
+
+    @Test
+    fun buildsLayoutWhenSecondaryWindowIsHighestRisk() {
+        val snap = Snapshot(
+            updatedAt = now - 60_000L,
+            theme = Theme.DARK,
+            providers = listOf(
+                SnapshotProvider.of(
+                    ProviderEntry(
+                        "claude",
+                        "Claude",
+                        "#e8855a",
+                        ProviderStates.succeeded(
+                            FetchResult.Success(
+                                plan = "pro",
+                                windows = listOf(
+                                    Window("5h", 30.0, now + 600_000L, session = true),
+                                    Window("Week", 96.0, now + 86_400_000L, session = false),
+                                ),
+                            ),
+                            now,
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val root = LimitLightTileLayout.buildRoot("com.expoxr.limitlight", snap, now)
+        assertNotNull(root)
+    }
 }

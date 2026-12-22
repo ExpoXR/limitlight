@@ -59,6 +59,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         activityScope.launch {
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                SnapshotRepository.get(applicationContext).reload()
+            }
             WearDataSync.pullLatestSnapshot(applicationContext)
             phoneConnected = WearDataSync.isPhoneConnected(applicationContext)
         }

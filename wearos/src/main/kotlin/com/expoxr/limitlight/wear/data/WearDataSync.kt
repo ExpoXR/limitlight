@@ -11,7 +11,9 @@ import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 sealed interface RefreshResult {
     data object Sent : RefreshResult
@@ -47,7 +49,7 @@ object WearDataSync {
      * Hydrates the local cache from any existing `/limitlight/snapshot` DataItem already synced
      * by the phone (useful right after install or app launch).
      */
-    suspend fun pullLatestSnapshot(context: Context): Snapshot? {
+    suspend fun pullLatestSnapshot(context: Context): Snapshot? = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val uri = Uri.Builder()
             .scheme(PutDataRequest.WEAR_URI_SCHEME)
@@ -57,7 +59,7 @@ object WearDataSync {
 
         val buffer = runCatching {
             Wearable.getDataClient(app).getDataItems(uri, DataClient.FILTER_LITERAL).await()
-        }.getOrNull() ?: return SnapshotRepository.get(app).current()
+        }.getOrNull() ?: return@withContext SnapshotRepository.get(app).current()
 
         var bestJson: String? = null
         var bestUpdatedAt = Long.MIN_VALUE
@@ -80,20 +82,22 @@ object WearDataSync {
             if (existing == null || bestUpdatedAt >= existing.updatedAt) {
                 val saved = repo.saveJson(bestJson)
                 if (saved != null) SurfaceUpdater.updateAll(app)
-                return saved
+                return@withContext saved
             }
         }
-        return repo.current()
+        repo.current()
     }
 
     /** Returns true when at least one phone node is reachable right now. */
-    suspend fun isPhoneConnected(context: Context): Boolean = findPhoneNodeIds(context).isNotEmpty()
+    suspend fun isPhoneConnected(context: Context): Boolean = withContext(Dispatchers.IO) {
+        findPhoneNodeIds(context).isNotEmpty()
+    }
 
     /** Sends a `/limitlight/refresh` ping to the phone over `MessageClient`. */
-    suspend fun requestPhoneRefresh(context: Context): RefreshResult {
+    suspend fun requestPhoneRefresh(context: Context): RefreshResult = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val nodeIds = findPhoneNodeIds(app)
-        if (nodeIds.isEmpty()) return RefreshResult.PhoneUnreachable
+        if (nodeIds.isEmpty()) return@withContext RefreshResult.PhoneUnreachable
 
         val client = Wearable.getMessageClient(app)
         var sentAny = false
@@ -104,7 +108,7 @@ object WearDataSync {
             }.getOrDefault(false)
             if (ok) sentAny = true
         }
-        return if (sentAny) RefreshResult.Sent else RefreshResult.Failed
+        if (sentAny) RefreshResult.Sent else RefreshResult.Failed
     }
 
     private suspend fun findPhoneNodeIds(context: Context): List<String> {

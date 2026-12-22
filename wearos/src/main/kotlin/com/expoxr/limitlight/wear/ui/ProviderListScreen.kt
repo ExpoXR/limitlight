@@ -79,10 +79,10 @@ fun ProviderListScreen(
         TransformingLazyColumn(
             state = listState,
             contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = maxOf(contentPadding.calculateTopPadding(), 24.dp),
-                bottom = maxOf(contentPadding.calculateBottomPadding(), 28.dp),
+                start = 14.dp,
+                end = 14.dp,
+                top = maxOf(contentPadding.calculateTopPadding(), 26.dp),
+                bottom = maxOf(contentPadding.calculateBottomPadding(), 46.dp),
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),
@@ -153,18 +153,22 @@ fun ProviderListScreen(
                     Button(
                         onClick = onRequestRefresh,
                         enabled = !refreshing,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.accent,
                             contentColor = palette.onAccent,
                         ),
                     ) {
                         Text(
-                            text = if (refreshing) "Refreshing..." else "Refresh from phone",
+                            text = if (refreshing) "Refreshing..." else "Refresh",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     if (!refreshMessage.isNullOrBlank()) {

@@ -48,11 +48,11 @@ import com.expoxr.limitlight.core.model.Status
 import com.expoxr.limitlight.core.model.fmtAgo
 import com.expoxr.limitlight.core.model.fmtReset
 import com.expoxr.limitlight.core.model.highestRisk
-import com.expoxr.limitlight.core.model.level
 import com.expoxr.limitlight.core.model.levelText
 import com.expoxr.limitlight.core.model.parseHexColor
 import com.expoxr.limitlight.core.model.selectTileRings
 import com.expoxr.limitlight.core.model.sessionWindow
+import com.expoxr.limitlight.core.model.windows
 import com.expoxr.limitlight.wear.theme.LocalExpoPalette
 import com.expoxr.limitlight.wear.theme.isReducedMotionEnabled
 import com.expoxr.limitlight.wear.theme.levelColor
@@ -91,12 +91,23 @@ fun ConcentricRingsScreen(
 
     val entries = snapshot.providers.map { it.toEntry() }.filter { it.state.status != Status.UNLINKED }
     val hero = highestRisk(entries) ?: entries.first()
-    val heroWindow = hero.state.sessionWindow
+    val sessionWin = hero.state.sessionWindow
+    val worstWin = hero.state.windows.maxByOrNull { it.pct ?: -1.0 }
+    val heroWindow = when {
+        worstWin == null -> sessionWin
+        sessionWin?.pct != null && worstWin.pct != null && sessionWin.pct == worstWin.pct -> sessionWin
+        else -> worstWin
+    }
     val heroPct = heroWindow?.pct
     val heroLevel = if (hero.state.status == Status.CURRENT || hero.state.status == Status.STALE) {
-        hero.state.level(snapshot.thresholds)
+        snapshot.thresholds.level(heroPct)
     } else {
         Level.NORMAL
+    }
+    val heroTitle = if (heroWindow != null && heroWindow != sessionWin && heroWindow.label.isNotBlank()) {
+        "${hero.name} · ${heroWindow.label}"
+    } else {
+        hero.name
     }
     val heroStale = hero.state.status == Status.STALE
     val heroValueText = when {
@@ -207,17 +218,19 @@ fun ConcentricRingsScreen(
             }
         }
 
-        // Centered readout inside the concentric rings; tapping the footer pill requests refresh
+        // Centered readout inside the concentric rings; tapping the center requests refresh
         // without interfering with horizontal pager swipes.
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 42.dp, vertical = 42.dp),
+                .padding(horizontal = 40.dp, vertical = 38.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onRequestRefresh),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                text = hero.name,
+                text = heroTitle,
                 color = palette.muted,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
@@ -271,7 +284,6 @@ fun ConcentricRingsScreen(
                 modifier = Modifier
                     .clip(RoundedCornerShape(ExpoTokens.radius.dp))
                     .background(palette.surface.copy(alpha = 0.9f))
-                    .clickable(role = Role.Button, onClick = onRequestRefresh)
                     .padding(horizontal = 7.dp, vertical = 3.dp),
             )
         }

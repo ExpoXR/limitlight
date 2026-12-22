@@ -25,6 +25,12 @@ class SnapshotRepository private constructor(private val store: SnapshotFileStor
         decoded
     }
 
+    fun reload(): Snapshot? = synchronized(lock) {
+        val decoded = store.read()
+        _snapshot.value = decoded
+        decoded
+    }
+
     fun clear() = synchronized(lock) {
         store.clear()
         _snapshot.value = null

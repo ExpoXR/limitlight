@@ -10,20 +10,17 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Handles `/limitlight/refresh` messages sent from the Wear OS app or Tile and immediately pushes
- * a fresh `/limitlight/snapshot` DataItem back to the watch.
+ * Handles `/limitlight/refresh` messages sent from the Wear OS app or Tile, triggers a live
+ * refresh of all linked AI providers, and pushes the fresh `/limitlight/snapshot` back to the watch.
  */
 class PhoneRefreshListenerService : WearableListenerService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
         if (messageEvent.path != WearProtocol.REFRESH_PATH) return
-        val app = applicationContext
+        val repo = LimitLightRepository.get(applicationContext)
         serviceScope.launch {
-            val now = System.currentTimeMillis()
-            val current = PhoneWearSync.loadLastSnapshot(app)
-                ?: SampleSnapshots.create(DemoScenario.NORMAL, nowMs = now)
-            PhoneWearSync.pushSnapshot(app, current.copy(updatedAt = now))
+            repo.refreshAll(force = true)
         }
     }
 

@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LimitLight</string>
+    <string name="widget_description">At-a-glance AI usage limits and reset countdowns</string>
+    <string name="widget_empty_hint">No AI accounts linked</string>
+    <string name="widget_empty_cta">Tap to link your AI accounts in LimitLight</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="dream_label">LimitLight</string>
+    <string name="dream_empty_summary">Open LimitLight to link your AI accounts</string>
+    <string name="dream_updated_fmt">LimitLight · Updated %1$s</string>
 </resources>
